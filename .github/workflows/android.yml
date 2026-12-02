@@ -7,6 +7,9 @@ on:
       - 'settings.gradle'
       - '.github/workflows/android.yml'
   workflow_dispatch:
+concurrency:
+  group: rotabr-android-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
@@ -76,9 +79,34 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "preview-v2.6-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR 2.6 - Preview ${GITHUB_RUN_NUMBER}" --notes "Edicao MANUAL para testes de cadastro e interface. Nao analisa Uber/99 automaticamente. Pagamentos reais desativados; armazenamento e email precisam ser validados. Nao comercializar."
+        run: |
+          VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          test -n "$VERSION"
+          gh release create "preview-v${VERSION}-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR ${VERSION} - Preview ${GITHUB_RUN_NUMBER}" --notes "Edicao MANUAL para testes. Nao analisa automaticamente ofertas. Nao comercializar."
+      - name: Publish preview update index
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging RotaBR.apk)
+          badging=$(printf '%s\n' "$badging" | sed -n '1p')
+          export APP_CODE=$(printf '%s' "$badging" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          export APP_VERSION=$(printf '%s' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          export APK_TAG="preview-v${APP_VERSION}-build-${GITHUB_RUN_NUMBER}"
+          gh release view "$APK_TAG" --json assets --jq '.assets[].name' | grep -Fx 'RotaBR.apk'
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          Path("update.json").write_text(json.dumps({"package":"br.com.calculouber99","channel":"manual-preview","versionName":os.environ["APP_VERSION"],"versionCode":int(os.environ["APP_CODE"]),"url":"https://github.com/TFERRE21/calculouber99/releases/download/"+os.environ["APK_TAG"]+"/RotaBR.apk","sha256":hashlib.sha256(Path("RotaBR.apk").read_bytes()).hexdigest()}),encoding="utf-8")
+          PY
+          if gh release view rotabr-preview-channel >/dev/null 2>&1; then
+            gh release upload rotabr-preview-channel update.json --clobber
+          else
+            gh release create rotabr-preview-channel update.json --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR — canal de atualizações de avaliação" --notes "Índice de versões do APK manual. Não é um APK nem um canal Google Play."
+          fi
       - name: Publish production APK
         if: github.ref == 'refs/heads/main' && vars.ROTABR_PUBLIC_RELEASE_APPROVED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "android-v2.6-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."
+        run: gh release create "android-v2.7-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."
