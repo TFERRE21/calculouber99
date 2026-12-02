@@ -1,2 +1,2 @@
 package br.com.calculouber99;
-final class Mode { static void setup(MainActivity a){a.label("Modo manual • sem leitura de outros apps. Configure com o veículo parado.",14);} }
+final class Mode { static void setup(MainActivity a){a.panel("Cálculo de ganhos","Modo manual • a edição automática requer revisão oficial.");} static void guide(MainActivity a){new android.app.AlertDialog.Builder(a).setTitle("Configuração").setMessage("Configure os custos e metas. Esta edição não lê outros aplicativos. A edição automática é destinada à revisão Google Play.").setPositiveButton("Custos e metas",(d,w)->a.costs()).setNegativeButton("Fechar",null).show();} }
