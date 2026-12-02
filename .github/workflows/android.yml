@@ -21,7 +21,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build and validate debug (internal testing only)
-        run: gradle :app:assembleDebug :app:lintDebug --stacktrace
+        run: gradle :app:assembleManualDebug :app:lintManualDebug :app:assembleAutoDebug :app:lintAutoDebug --stacktrace
       - name: Build signed production APK
         if: github.ref == 'refs/heads/main'
         env:
@@ -39,14 +39,15 @@ jobs:
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/calcula-release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
-          gradle :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk RotaBR.apk
+          gradle :app:assembleManualRelease :app:bundleAutoRelease
+          cp app/build/outputs/apk/manual/release/app-manual-release.apk RotaBR.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RotaBR.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree RotaBR.apk AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
           if grep -E 'BIND_ACCESSIBILITY_SERVICE|SYSTEM_ALERT_WINDOW|READ_SMS|RECEIVE_SMS|BIND_NOTIFICATION_LISTENER_SERVICE' "$RUNNER_TEMP/manifest.txt"; then
             echo "Unexpected sensitive permission"; exit 1
           fi
           sha256sum RotaBR.apk > SHA256SUMS.txt
+          cp app/build/outputs/bundle/autoRelease/app-auto-release.aab RotaBR-Auto-Review.aab
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
@@ -54,8 +55,13 @@ jobs:
           path: |
             RotaBR.apk
             SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: RotaBR-Auto-Review
+          path: RotaBR-Auto-Review.aab
       - name: Publish production APK
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "android-v1.3-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK assinado, novo painel de ofertas, modo manual, sem serviço de acessibilidade. Assinatura Premium ainda em integração."
+        run: gh release create "android-v1.4-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."

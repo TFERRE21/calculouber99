@@ -1,0 +1,2 @@
+# RotaBR Auto
+Edição separada para revisão Google Play, com consentimento, leitura local de ofertas, cartão não interativo e notificação. Não aceita corridas nem contorna proteções. O parser conservador exige uma tarifa inequívoca e dois pares tempo/distância; ofertas em outros formatos não são analisadas. Validar em dispositivos e formatos reais antes de publicar. AAB assinado disponível em Actions como RotaBR-Auto-Review; APK público permanece manual. A aprovação Google e a integração Stripe ainda estão pendentes.
