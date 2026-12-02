@@ -20,17 +20,38 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug --stacktrace
-      - name: Verify APK
+      - name: Build and validate debug (internal testing only)
+        run: gradle :app:assembleDebug :app:lintDebug --stacktrace
+      - name: Build signed production APK
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk CalculaUber99.apk
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Configure ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Configure ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Configure ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Configure ANDROID_KEY_PASSWORD}"
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/calcula-release.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          gradle :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk CalculaUber99.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs CalculaUber99.apk
+          sha256sum CalculaUber99.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
-          name: CalculaUber99-APK
-          path: CalculaUber99.apk
-      - name: Publish APK
+          name: CalculaUber99-Release
+          path: |
+            CalculaUber99.apk
+            SHA256SUMS.txt
+      - name: Publish production APK
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "android-v1.0-build-${GITHUB_RUN_NUMBER}" CalculaUber99.apk --target "$GITHUB_SHA" --title "Calcula Uber 99 - build ${GITHUB_RUN_NUMBER}" --notes "APK de teste. Leitura automática experimental."
+        run: gh release create "android-v1.1-build-${GITHUB_RUN_NUMBER}" CalculaUber99.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "Calcula Uber 99 - Release ${GITHUB_RUN_NUMBER}" --notes "APK assinado. Leitura de ofertas opcional e experimental. Assinatura Premium ainda em integração."
