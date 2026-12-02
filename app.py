@@ -11,6 +11,9 @@ if not os.environ.get("ROTABR_DB"):
         data.mkdir(parents=True, exist_ok=True)
     os.environ["ROTABR_DB"] = str(data / "rotabr.sqlite3")
 
+os.environ.setdefault("PUBLIC_URL", "https://rotabr.vps11710.panel.icontainer.work")
+os.environ.setdefault("ENABLE_EXTERNAL_BILLING", "false")
+
 from server.app import app
 
 if __name__ == "__main__":
@@ -18,7 +21,7 @@ if __name__ == "__main__":
 
     class Runner(BaseApplication):
         def load_config(self):
-            for key, value in {"bind": "0.0.0.0:" + os.environ.get("PORT", "8000"), "workers": 1, "threads": 4, "accesslog": "-"}.items():
+            for key, value in {"bind": "0.0.0.0:" + os.environ.get("PORT", "5000"), "workers": 1, "threads": 4, "accesslog": "-"}.items():
                 self.cfg.set(key, value)
         def load(self):
             return app

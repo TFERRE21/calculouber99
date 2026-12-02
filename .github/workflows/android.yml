@@ -1,5 +1,12 @@
 name: Android APK
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths:
+      - 'app/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -61,7 +68,7 @@ jobs:
           name: RotaBR-Auto-Review
           path: RotaBR-Auto-Review.aab
       - name: Publish production APK
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && vars.ROTABR_PUBLIC_RELEASE_APPROVED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "android-v1.9-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."
