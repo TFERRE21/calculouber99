@@ -66,22 +66,42 @@ def access(c,u):
     end=max(u["trial_end"],paid["paid_end"] or 0)
     seconds=max(0,end-int(time.time())) if u["verified"] else 0
     return dict(name=u["name"],email=u["email"],verified=bool(u["verified"]),trial_end=u["trial_end"],allowed=seconds>0,access_seconds=seconds)
+class MailError(Exception):
+    pass
+
 def send_code(c,u,purpose):
-    import urllib.request,json
-    key=os.environ["RESEND_API_KEY"]
+    import urllib.request, urllib.error, json, ssl
+    key=os.environ.get("RESEND_API_KEY","").strip()
+    if not key.startswith("re_"):
+        app.logger.error("RotaBR mail: missing or invalid RESEND_API_KEY format")
+        raise MailError("Envio de e-mail não configurado corretamente. Contate o suporte.")
+    sender=os.environ.get("MAIL_FROM","RotaBR <rotabr@oolivo.com.br>").strip()
     token=secrets.token_urlsafe(32)
     c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(u["id"],purpose))
     c.execute("INSERT INTO codes VALUES(?,?,?,?)",(digest(token),u["id"],purpose,int(time.time())+1800))
-    payload={"from":os.environ.get("MAIL_FROM","RotaBR <rotabr@oolivo.com.br>"),"to":[u["email"]],"subject":"RotaBR - código de segurança","text":"Seu código de "+purpose+": "+token+" (válido por 30 minutos)."}
-    req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},method="POST")
-    with urllib.request.urlopen(req,timeout=15) as response: response.read()
+    payload={"from":sender,"to":[u["email"]],"subject":"RotaBR - código de segurança","text":"Seu código de "+purpose+": "+token+" (válido por 30 minutos)."}
+    req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","User-Agent":"RotaBR/2.1"},method="POST")
+    try:
+        with urllib.request.urlopen(req,timeout=15,context=ssl.create_default_context()) as response:
+            result=json.loads(response.read())
+            if not result.get("id"):raise MailError("Resposta de envio inválida. Tente novamente.")
+        app.logger.info("RotaBR mail: accepted by Resend")
+    except urllib.error.HTTPError as e:
+        app.logger.error("RotaBR mail: Resend HTTP %s",e.code)
+        if e.code in (401,403):raise MailError("Envio de e-mail não autorizado pelo provedor. Contate o suporte.") from None
+        if e.code==429:raise MailError("Limite de envio atingido. Tente novamente mais tarde.") from None
+        raise MailError("Provedor de e-mail recusou o envio. Contate o suporte.") from None
+    except (urllib.error.URLError,TimeoutError,OSError) as e:
+        app.logger.error("RotaBR mail: connection failed (%s)",type(e).__name__)
+        raise MailError("Não foi possível conectar ao serviço de e-mail. Tente novamente.") from None
+
 @app.get("/")
 def index(): return jsonify(service="RotaBR",status="online",health="/health")
 @app.get("/health")
 def health(): return jsonify(ok=True)
 @app.get("/readiness")
 def readiness():
-    return jsonify(api=True,email_configured=bool(os.environ.get("RESEND_API_KEY") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_PRICE_ID")),webhook_configured=bool(os.environ.get("STRIPE_WEBHOOK_SECRET")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=persistent_storage_ready())
+    return jsonify(api=True,email_configured=bool(os.environ.get("RESEND_API_KEY","").strip().startswith("re_") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_PRICE_ID")),webhook_configured=bool(os.environ.get("STRIPE_WEBHOOK_SECRET")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=persistent_storage_ready())
 @app.post("/register")
 @limiter.limit("5 per hour")
 def register():
@@ -94,7 +114,10 @@ def register():
             send_code(c,u,"verificação")
             return jsonify(token=session(c,u))
     except sqlite3.IntegrityError:return jsonify(error="Não foi possível cadastrar. Tente entrar ou recuperar a senha."),409
-    except Exception:return jsonify(error="Serviço de e-mail indisponível"),503
+    except MailError as e:return jsonify(error=str(e)),503
+    except Exception as e:
+        app.logger.error("RotaBR account operation failed: %s",type(e).__name__)
+        return jsonify(error="Falha interna ao processar a conta. Contate o suporte."),503
 @app.post("/login")
 @limiter.limit("10 per minute")
 def login():
