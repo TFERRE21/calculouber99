@@ -86,7 +86,7 @@ def readiness():
 @limiter.limit("5 per hour")
 def register():
     b=body(); email=str(b.get("email","")).strip().lower(); name=str(b.get("name","")).strip(); password=str(b.get("password",""))
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) or len(email)>254 or not 1<=len(name)<=120 or not 10<=len(password)<=128 or b.get("terms") is not True:return jsonify(error="Dados inválidos"),400
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) or len(email)>254 or not 1<=len(name)<=120 or not 8<=len(password)<=128 or b.get("terms") is not True:return jsonify(error="Dados inválidos"),400
     try:
         with db() as c:
             c.execute("INSERT INTO users(email,name,password,created,trial_end) VALUES(?,?,?,?,0)",(email,name,generate_password_hash(password),int(time.time())))
@@ -151,7 +151,7 @@ def recover():
 @limiter.limit("5 per minute")
 def reset():
     b=body(); p=str(b.get("password",""))
-    if not 10<=len(p)<=128:return jsonify(error="Senha inválida"),400
+    if not 8<=len(p)<=128:return jsonify(error="Senha inválida"),400
     with db() as c:
         row=c.execute("SELECT * FROM codes WHERE token=? AND purpose=? AND expires>?",(digest(str(b.get("code",""))),"recuperação",int(time.time()))).fetchone()
         if not row:return jsonify(error="Código inválido"),400
