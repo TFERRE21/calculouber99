@@ -7,6 +7,12 @@ import stripe
 
 app=Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"]=16384
+
+def persistent_storage_ready():
+    # Require a writable, mounted data directory before enabling paid service.
+    from pathlib import Path
+    p=Path(DB).resolve()
+    return Path("/data") in p.parents and os.path.ismount("/data") and os.access(p.parent,os.W_OK)
 limiter=Limiter(get_remote_address,app=app,default_limits=["120 per minute"],storage_uri=os.environ.get("RATE_LIMIT_STORAGE","memory://"))
 DB=os.environ.get("ROTABR_DB","/data/rotabr.sqlite3")
 stripe.api_key=os.environ.get("STRIPE_SECRET_KEY")
@@ -75,7 +81,7 @@ def index(): return jsonify(service="RotaBR",status="online",health="/health")
 def health(): return jsonify(ok=True)
 @app.get("/readiness")
 def readiness():
-    return jsonify(api=True,email_configured=bool(os.environ.get("RESEND_API_KEY") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_PRICE_ID")),webhook_configured=bool(os.environ.get("STRIPE_WEBHOOK_SECRET")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=DB.startswith("/data/"))
+    return jsonify(api=True,email_configured=bool(os.environ.get("RESEND_API_KEY") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_PRICE_ID")),webhook_configured=bool(os.environ.get("STRIPE_WEBHOOK_SECRET")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=persistent_storage_ready())
 @app.post("/register")
 @limiter.limit("5 per hour")
 def register():
@@ -114,7 +120,7 @@ def me():
         u=user(c)
         if not u:return jsonify(error="Entre na conta"),401
     if u["customer"]:sync_customer(u["id"],u["customer"])
-    with db() as c:return jsonify(**access(c,u),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true")
+    with db() as c:return jsonify(**access(c,u),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true" and persistent_storage_ready())
 @app.post("/logout")
 def logout():
     with db() as c:c.execute("DELETE FROM sessions WHERE token=?",(digest(request.headers.get("Authorization","")[7:]),))
@@ -156,7 +162,7 @@ def reset():
 @app.post("/checkout")
 @limiter.limit("6 per minute")
 def checkout():
-    if os.environ.get("ENABLE_EXTERNAL_BILLING")!="true" or not stripe.api_key:return jsonify(error="Pagamento externo não habilitado"),503
+    if os.environ.get("ENABLE_EXTERNAL_BILLING")!="true" or not stripe.api_key or not persistent_storage_ready():return jsonify(error="Pagamento externo não habilitado ou armazenamento não validado"),503
     with db() as c:
         u=user(c)
         if not u or not u["verified"]:return jsonify(error="Conta verificada necessária"),401

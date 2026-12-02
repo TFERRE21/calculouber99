@@ -1,0 +1,2 @@
+# Preview 2.0
+Signed manual preview only, not a commercial release. Keep billing disabled until persistent storage and payment validation. In InContainer, map a persistent volume at /data, writable by the app, and set ROTABR_DB=/data/rotabr.sqlite3. Existing temporary accounts must not be considered permanent; back up/migrate the old SQLite database before changing the path if needed. Do not use another project's webhook secret. Validate email with an authorized test mailbox. Auto AAB remains for review. Public production APK publication remains gated.
