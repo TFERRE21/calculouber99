@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'br.com.calculouber99'
  compileSdk 35
- defaultConfig { applicationId 'br.com.calculouber99'; minSdk 28; targetSdk 35; versionCode 11; versionName '2.0' }
+ defaultConfig { applicationId 'br.com.calculouber99'; minSdk 28; targetSdk 35; versionCode 12; versionName '2.0.1' }
  flavorDimensions 'mode'
  productFlavors { manual { dimension 'mode' }; auto { dimension 'mode' } }
  signingConfigs {
