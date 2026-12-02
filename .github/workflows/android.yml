@@ -58,4 +58,4 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "android-v1.2-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK assinado, modo manual, sem serviço de acessibilidade. Assinatura Premium ainda em integração."
+        run: gh release create "android-v1.3-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK assinado, novo painel de ofertas, modo manual, sem serviço de acessibilidade. Assinatura Premium ainda em integração."
