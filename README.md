@@ -1,3 +1,4 @@
 # Calcula Uber 99
-Aplicativo Android independente para análise de rentabilidade de corridas. Dados locais, sem aceitar ou recusar corridas automaticamente.
-APK de teste: GitHub Actions > Android APK > Artifacts.
+Android 9+. Calculadora de ofertas, custos, histórico local e leitura experimental via acessibilidade com consentimento. A análise automática é heurística: exige uma tarifa e dois pares de distância/tempo visíveis; não aceita nem recusa corridas. Não há GPS contínuo nesta versão. Configure com o veículo parado.
+## APK
+Actions > Android APK > Artifacts > CalculaUber99-APK. Extraia o ZIP e instale app-debug.apk. APK de teste, não versão de produção.
