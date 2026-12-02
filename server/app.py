@@ -39,6 +39,8 @@ def send_code(c,u,purpose):
     payload={"from":os.environ["MAIL_FROM"],"to":[u["email"]],"subject":"RotaBR - código de segurança","text":"Seu código de "+purpose+": "+token+" (válido por 30 minutos)."}
     req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},method="POST")
     with urllib.request.urlopen(req,timeout=15) as response: response.read()
+@app.get("/")
+def index(): return jsonify(service="RotaBR",status="online",health="/health")
 @app.get("/health")
 def health(): return jsonify(ok=True)
 @app.post("/register")

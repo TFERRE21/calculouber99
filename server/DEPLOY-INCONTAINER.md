@@ -1,0 +1,2 @@
+# InContainer
+Use repository root, Python 3.12, install `pip install -r requirements.txt`, start `python app.py`, port 8000 (or matching PORT). Root entrypoint uses Gunicorn. Mount persistent writable /data and set ROTABR_DB=/data/rotabr.sqlite3 before registering users. If /data is unavailable, instance/ is only for smoke testing and may be ephemeral. Set PUBLIC_URL to HTTPS public endpoint. Configure private environment credentials, never commit them. Verify /health; does not imply email or billing are configured.
