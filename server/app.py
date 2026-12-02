@@ -28,8 +28,10 @@ def user(c):
     if not auth.startswith("Bearer "): return None
     return c.execute("SELECT users.* FROM users JOIN sessions ON uid=users.id WHERE token=? AND expires>?",(digest(auth[7:]),int(time.time()))).fetchone()
 def access(c,u):
-    paid=c.execute("SELECT 1 FROM subscriptions WHERE uid=? AND status='active' AND period_end>?",(u["id"],int(time.time()))).fetchone()
-    return dict(name=u["name"],email=u["email"],verified=bool(u["verified"]),trial_end=u["trial_end"],allowed=bool(u["verified"] and (paid or u["trial_end"]>time.time())))
+    paid=c.execute("SELECT MAX(period_end) AS paid_end FROM subscriptions WHERE uid=? AND status='active' AND period_end>?",(u["id"],int(time.time()))).fetchone()
+    end=max(u["trial_end"],paid["paid_end"] or 0)
+    seconds=max(0,end-int(time.time())) if u["verified"] else 0
+    return dict(name=u["name"],email=u["email"],verified=bool(u["verified"]),trial_end=u["trial_end"],allowed=seconds>0,access_seconds=seconds)
 def send_code(c,u,purpose):
     import urllib.request,json
     key=os.environ["RESEND_API_KEY"]
@@ -84,6 +86,19 @@ def me():
 def logout():
     with db() as c:c.execute("DELETE FROM sessions WHERE token=?",(digest(request.headers.get("Authorization","")[7:]),))
     return jsonify(ok=True)
+@app.get("/terms")
+def terms():
+    return "RotaBR — versão de teste. Dados de conta são usados para autenticação e gestão do acesso. Ofertas são analisadas localmente mediante autorização. Não há cobrança automática durante os cinco dias grátis. Política comercial definitiva e canal de exclusão de conta precisam ser publicados antes do lançamento."
+@app.post("/resend-verification")
+@limiter.limit("3 per hour")
+def resend_verification():
+    try:
+        with db() as c:
+            u=user(c)
+            if not u or u["verified"]:return jsonify(error="Conta não elegível"),400
+            send_code(c,u,"verificação")
+        return jsonify(ok=True)
+    except Exception:return jsonify(error="Serviço de e-mail indisponível"),503
 @app.post("/recover")
 @limiter.limit("5 per hour")
 def recover():
