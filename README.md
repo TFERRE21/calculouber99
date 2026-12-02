@@ -1,4 +1,2 @@
-# Calcula Uber 99
-Android 9+. Calculadora de ofertas, custos, histórico local e leitura experimental via acessibilidade com consentimento. A análise automática é heurística: exige uma tarifa e dois pares de distância/tempo visíveis; não aceita nem recusa corridas. Não há GPS contínuo nesta versão. Configure com o veículo parado.
-## APK
-Actions > Android APK > Artifacts > CalculaUber99-APK. Extraia o ZIP e instale app-debug.apk. APK de teste, não versão de produção.
+# RotaBR 1.2
+Aplicativo Android de cálculo manual de rentabilidade e controle de custos, sem acesso a outros aplicativos, sem serviço de acessibilidade, sem permissões de rede, SMS ou localização. Dados financeiros locais. Leitura automática não disponível nesta versão. A assinatura Premium ainda está em integração. APK assinado em Releases. Mantenha Play Protect ativo.
