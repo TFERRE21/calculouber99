@@ -27,6 +27,8 @@ with db() as c:
     c.execute("CREATE TABLE IF NOT EXISTS checkout_attempts(uid INTEGER PRIMARY KEY REFERENCES users(id), session_id TEXT, attempt TEXT NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS billing_sync(uid INTEGER PRIMARY KEY REFERENCES users(id), checked INTEGER NOT NULL)")
 
+with db() as c:
+    c.execute("CREATE TABLE IF NOT EXISTS verify_challenges(uid INTEGER PRIMARY KEY REFERENCES users(id), hashed TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL, sent INTEGER NOT NULL)")
 def sync_customer(uid, customer, force=False):
     if not customer or not stripe.api_key:return False
     with db() as c:
@@ -76,10 +78,22 @@ def send_code(c,u,purpose):
         app.logger.error("RotaBR mail: missing or invalid RESEND_API_KEY format")
         raise MailError("Envio de e-mail não configurado corretamente. Contate o suporte.")
     sender=os.environ.get("MAIL_FROM","RotaBR <rotabr@oolivo.com.br>").strip()
-    token=secrets.token_urlsafe(32)
-    c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(u["id"],purpose))
-    c.execute("INSERT INTO codes VALUES(?,?,?,?)",(digest(token),u["id"],purpose,int(time.time())+1800))
-    payload={"from":sender,"to":[u["email"]],"subject":"RotaBR - código de segurança","text":"Seu código de "+purpose+": "+token+" (válido por 30 minutos)."}
+    now=int(time.time())
+    if purpose=="verificação":
+        old=c.execute("SELECT sent FROM verify_challenges WHERE uid=?",(u["id"],)).fetchone()
+        if old and now-old["sent"]<60:raise MailError("Aguarde 60 segundos antes de solicitar outro código.")
+        token=f"{secrets.randbelow(10000):04d}"
+        c.execute("INSERT INTO verify_challenges VALUES(?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET hashed=excluded.hashed,expires=excluded.expires,attempts=0,sent=excluded.sent",(u["id"],generate_password_hash(token),now+600,0,now))
+        c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(u["id"],purpose))
+        subject="Seu código RotaBR"
+        message="Seu código de confirmação é "+token+". Válido por 10 minutos. Não compartilhe este código. Se não solicitou, ignore esta mensagem."
+    else:
+        token=secrets.token_urlsafe(32)
+        c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(u["id"],purpose))
+        c.execute("INSERT INTO codes VALUES(?,?,?,?)",(digest(token),u["id"],purpose,now+1800))
+        subject="Recuperação de senha RotaBR"
+        message="Seu código de recuperação é "+token+". Válido por 30 minutos. Não compartilhe este código."
+    payload={"from":sender,"to":[u["email"]],"subject":subject,"text":message,"html":'<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;color:#17372a"><h2 style="color:#008b43">RotaBR</h2><p>'+subject+'</p><p style="font-size:26px;font-weight:bold;overflow-wrap:anywhere;background:#edf8f0;padding:20px;border-radius:12px">'+token+'</p><p>'+("Válido por 10 minutos." if purpose=="verificação" else "Válido por 30 minutos.")+'</p><p>Não compartilhe este código. Se não solicitou, ignore esta mensagem.</p></div>'}
     req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","User-Agent":"RotaBR/2.1"},method="POST")
     try:
         with urllib.request.urlopen(req,timeout=15,context=ssl.create_default_context()) as response:
@@ -130,12 +144,19 @@ def login():
 @limiter.limit("10 per minute")
 def verify():
     with db() as c:
+        c.execute("BEGIN IMMEDIATE")
         u=user(c)
         if not u:return jsonify(error="Entre na conta"),401
-        row=c.execute("SELECT * FROM codes WHERE token=? AND uid=? AND purpose=? AND expires>?",(digest(str(body().get("code",""))),u["id"],"verificação",int(time.time()))).fetchone()
-        if not row:return jsonify(error="Código inválido"),400
+        if u["verified"]:return jsonify(ok=True)
+        row=c.execute("SELECT * FROM verify_challenges WHERE uid=?",(u["id"],)).fetchone()
+        if not row or row["expires"]<=time.time():return jsonify(error="Código vencido. Solicite um novo código de quatro números."),400
+        if row["attempts"]>=5:return jsonify(error="Limite de tentativas atingido. Solicite outro código."),429
+        code=str(body().get("code","")).strip()
+        if not re.fullmatch(r"[0-9]{4}",code) or not check_password_hash(row["hashed"],code):
+            c.execute("UPDATE verify_challenges SET attempts=attempts+1 WHERE uid=?",(u["id"],))
+            return jsonify(error="Código incorreto."),400
         c.execute("UPDATE users SET verified=1,trial_end=CASE WHEN trial_end=0 THEN ? ELSE trial_end END WHERE id=?",(int(time.time())+5*86400,u["id"]))
-        c.execute("DELETE FROM codes WHERE token=?",(row["token"],))
+        c.execute("DELETE FROM verify_challenges WHERE uid=?",(u["id"],))
         return jsonify(ok=True)
 @app.get("/me")
 def me():
