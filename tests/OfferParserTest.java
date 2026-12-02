@@ -11,6 +11,11 @@ public class OfferParserTest {
   reject("Aceitar corrida R$ 26,00 20 min 8 km");
   reject("Aceitar corrida R$ 26,00 5 min 2 km 20 min 8 km 3 min 1 km");
   reject("Aceitar corrida R$ 0,00 5 min 2 km 20 min 8 km");
-  System.out.println("8 synthetic parser cases passed");
+  OfferParser.Offer d=OfferParser.parse("Aceitar entrega R$ 12,00 distância total tempo total 5 km 20 min",true,false);
+  if(d==null||d.km!=5||d.minutes!=20)throw new AssertionError("delivery total");
+  if(OfferParser.parse("Aceitar entrega R$ 12,00 5 km 20 min",true,false)!=null)throw new AssertionError("missing total");
+  if(OfferParser.parse("Aceitar viagem R$ 12,00 embarque 5 min 1 km viagem 15 min 4 km",false,true)!=null)throw new AssertionError("mixed mode");
+  if(OfferParser.parse("Aceitar oferta de corrida R$ 12,00 embarque 5 min 1 km viagem 15 min 4 km",false,true)==null)throw new AssertionError("driver offer");
+  System.out.println("12 synthetic parser cases passed");
  }
 }

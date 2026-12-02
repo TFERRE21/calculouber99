@@ -67,7 +67,7 @@ def access(c,u):
     paid=c.execute("SELECT MAX(period_end) AS paid_end FROM subscriptions WHERE uid=? AND status='active' AND period_end>?",(u["id"],int(time.time()))).fetchone()
     end=max(u["trial_end"],paid["paid_end"] or 0)
     seconds=max(0,end-int(time.time())) if u["verified"] else 0
-    return dict(name=u["name"],email=u["email"],verified=bool(u["verified"]),trial_end=u["trial_end"],allowed=seconds>0,access_seconds=seconds)
+    return dict(name=u["name"],email=u["email"],verified=bool(u["verified"]),trial_end=u["trial_end"],allowed=seconds>0,access_seconds=seconds,paid_active=bool(u["verified"] and (paid["paid_end"] or 0)>time.time()),paid_until=paid["paid_end"] or 0)
 class MailError(Exception):
     pass
 
