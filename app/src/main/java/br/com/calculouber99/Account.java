@@ -3,25 +3,60 @@ import android.content.Context;import android.os.SystemClock;import org.json.JSO
 final class Account {
  static final String BASE="https://rotabr.vps11710.panel.icontainer.work";
  private static volatile String token="";
+ private static android.content.SharedPreferences storage;
+ private static final String ALIAS="rotabr_session_v1";
+ static synchronized void init(Context context){
+  if(storage!=null)return;
+  storage=context.getApplicationContext().getSharedPreferences("secure_session",Context.MODE_PRIVATE);
+  try{
+   String saved=storage.getString("ciphertext",null);
+   if(saved==null)return;
+   byte[] blob=android.util.Base64.decode(saved,android.util.Base64.NO_WRAP);
+   if(blob.length<29)throw new IOException("Sessão inválida");
+   javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+   cipher.init(javax.crypto.Cipher.DECRYPT_MODE,key(),new javax.crypto.spec.GCMParameterSpec(128,java.util.Arrays.copyOfRange(blob,0,12)));
+   token=new String(cipher.doFinal(java.util.Arrays.copyOfRange(blob,12,blob.length)),StandardCharsets.UTF_8);
+  }catch(Exception e){storage.edit().remove("ciphertext").commit();token="";}
+ }
+ private static javax.crypto.SecretKey key()throws Exception{
+  java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+  java.security.Key existing=ks.getKey(ALIAS,null);
+  if(existing!=null)return (javax.crypto.SecretKey)existing;
+  javax.crypto.KeyGenerator generator=javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");
+  generator.init(new android.security.keystore.KeyGenParameterSpec.Builder(ALIAS,android.security.keystore.KeyProperties.PURPOSE_ENCRYPT|android.security.keystore.KeyProperties.PURPOSE_DECRYPT).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+  return generator.generateKey();
+ }
+ private static void persist(String value)throws Exception{
+  if(storage==null)throw new IOException("Sessão não inicializada");
+  javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,key());
+  byte[] iv=cipher.getIV(), encrypted=cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+  if(iv.length!=12)throw new IOException("Não foi possível proteger a sessão");
+  byte[] blob=new byte[iv.length+encrypted.length];System.arraycopy(iv,0,blob,0,iv.length);System.arraycopy(encrypted,0,blob,iv.length,encrypted.length);
+  if(!storage.edit().putString("ciphertext",android.util.Base64.encodeToString(blob,android.util.Base64.NO_WRAP)).commit())throw new IOException("Não foi possível salvar a sessão");
+ }
  private static volatile long validUntil=0;
  static volatile JSONObject profile=new JSONObject();
  static boolean allowed(){return !token.isEmpty()&&SystemClock.elapsedRealtime()<validUntil;}
  static String token(){return token;}
  static void invalidate(){validUntil=0;}
- static void clear(){validUntil=0;token="";profile=new JSONObject();}
+ static synchronized void clear(){validUntil=0;token="";profile=new JSONObject();if(storage!=null)storage.edit().remove("ciphertext").commit();}
  static JSONObject call(String path,JSONObject data)throws Exception{
   HttpURLConnection c=(HttpURLConnection)new URL(BASE+path).openConnection();
   c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setRequestProperty("Accept","application/json");
-  if(!token.isEmpty())c.setRequestProperty("Authorization","Bearer "+token);
+  String requestToken=token;if(!requestToken.isEmpty())c.setRequestProperty("Authorization","Bearer "+requestToken);
   try{
    if(data!=null){c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream out=c.getOutputStream()){out.write(data.toString().getBytes(StandardCharsets.UTF_8));}}
-   int status=c.getResponseCode();if(status==401&&path.equals("/me"))clear();
+   int status=c.getResponseCode();if(status==401&&path.equals("/me")){synchronized(Account.class){if(token.equals(requestToken))clear();}}
    InputStream stream=status>=200&&status<300?c.getInputStream():c.getErrorStream();if(stream==null)throw new IOException("Servidor indisponível");
    ByteArrayOutputStream b=new ByteArrayOutputStream();try(InputStream in=stream){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(b.size()+n>65536)throw new IOException("Resposta inválida");b.write(buf,0,n);}}
    JSONObject o=new JSONObject(b.toString("UTF-8"));if(status<200||status>=300)throw new IOException(o.optString("error","Não foi possível concluir. HTTP "+status));return o;
   }finally{c.disconnect();}
  }
- static void acceptToken(JSONObject o)throws Exception{token=o.getString("token");invalidate();}
- static JSONObject refresh()throws Exception{JSONObject o=call("/me",null);profile=o;validUntil=o.optBoolean("allowed",false)?SystemClock.elapsedRealtime()+Math.max(0,Math.min(300000L,o.optLong("access_seconds",0)*1000L)):0;return o;}
+ static synchronized void acceptToken(JSONObject o)throws Exception{String next=o.getString("token");persist(next);token=next;invalidate();}
+ static JSONObject refresh()throws Exception{String current=token;JSONObject o=call("/me",null);synchronized(Account.class){if(current.isEmpty()||!current.equals(token))throw new IOException("Sessão alterada");profile=o;validUntil=o.optBoolean("allowed",false)?SystemClock.elapsedRealtime()+Math.max(0,Math.min(300000L,o.optLong("access_seconds",0)*1000L)):0;}return o;}
+ static void revoke(String old)throws Exception{
+  HttpURLConnection c=(HttpURLConnection)new URL(BASE+"/logout").openConnection();
+  c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(15000);c.setRequestMethod("POST");c.setRequestProperty("Authorization","Bearer "+old);try{c.getResponseCode();}finally{c.disconnect();}
+ }
  static JSONObject data(String... pairs)throws Exception{JSONObject o=new JSONObject();for(int i=0;i<pairs.length;i+=2)o.put(pairs[i],pairs[i+1]);return o;}
 }
