@@ -1,0 +1,143 @@
+import os, sqlite3, time, secrets, hashlib, hmac, re
+from flask import Flask, request, jsonify
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.security import generate_password_hash, check_password_hash
+import stripe
+
+app=Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"]=16384
+limiter=Limiter(get_remote_address,app=app,default_limits=["120 per minute"],storage_uri=os.environ.get("RATE_LIMIT_STORAGE","memory://"))
+DB=os.environ.get("ROTABR_DB","/data/rotabr.sqlite3")
+stripe.api_key=os.environ.get("STRIPE_SECRET_KEY")
+def db():
+    c=sqlite3.connect(DB,timeout=10)
+    c.row_factory=sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    return c
+with db() as c:
+    c.executescript("""CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL,created INTEGER NOT NULL,trial_end INTEGER NOT NULL,verified INTEGER DEFAULT 0,customer TEXT UNIQUE); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),expires INTEGER); CREATE TABLE IF NOT EXISTS codes(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),purpose TEXT,expires INTEGER); CREATE TABLE IF NOT EXISTS subscriptions(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),status TEXT,period_end INTEGER);""")
+def digest(t): return hashlib.sha256(t.encode()).hexdigest()
+def body(): return request.get_json(silent=True) or {}
+def session(c,u):
+    t=secrets.token_urlsafe(40)
+    c.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(t),u["id"],int(time.time())+86400*30))
+    return t
+def user(c):
+    auth=request.headers.get("Authorization","")
+    if not auth.startswith("Bearer "): return None
+    return c.execute("SELECT users.* FROM users JOIN sessions ON uid=users.id WHERE token=? AND expires>?",(digest(auth[7:]),int(time.time()))).fetchone()
+def access(c,u):
+    paid=c.execute("SELECT 1 FROM subscriptions WHERE uid=? AND status='active' AND period_end>?",(u["id"],int(time.time()))).fetchone()
+    return dict(name=u["name"],email=u["email"],verified=bool(u["verified"]),trial_end=u["trial_end"],allowed=bool(u["verified"] and (paid or u["trial_end"]>time.time())))
+def send_code(c,u,purpose):
+    import urllib.request,json
+    key=os.environ["RESEND_API_KEY"]
+    token=secrets.token_urlsafe(32)
+    c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(u["id"],purpose))
+    c.execute("INSERT INTO codes VALUES(?,?,?,?)",(digest(token),u["id"],purpose,int(time.time())+1800))
+    payload={"from":os.environ["MAIL_FROM"],"to":[u["email"]],"subject":"RotaBR - código de segurança","text":"Seu código de "+purpose+": "+token+" (válido por 30 minutos)."}
+    req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},method="POST")
+    with urllib.request.urlopen(req,timeout=15) as response: response.read()
+@app.get("/health")
+def health(): return jsonify(ok=True)
+@app.post("/register")
+@limiter.limit("5 per hour")
+def register():
+    b=body(); email=str(b.get("email","")).strip().lower(); name=str(b.get("name","")).strip(); password=str(b.get("password",""))
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) or len(email)>254 or not 1<=len(name)<=120 or not 10<=len(password)<=128 or b.get("terms") is not True:return jsonify(error="Dados inválidos"),400
+    try:
+        with db() as c:
+            c.execute("INSERT INTO users(email,name,password,created,trial_end) VALUES(?,?,?,?,0)",(email,name,generate_password_hash(password),int(time.time())))
+            u=c.execute("SELECT * FROM users WHERE email=?",(email,)).fetchone()
+            send_code(c,u,"verificação")
+            return jsonify(token=session(c,u))
+    except sqlite3.IntegrityError:return jsonify(error="Não foi possível cadastrar. Tente entrar ou recuperar a senha."),409
+    except Exception:return jsonify(error="Serviço de e-mail indisponível"),503
+@app.post("/login")
+@limiter.limit("10 per minute")
+def login():
+    b=body()
+    with db() as c:
+        u=c.execute("SELECT * FROM users WHERE email=?",(str(b.get("email","")).strip().lower(),)).fetchone()
+        if not u or not check_password_hash(u["password"],str(b.get("password",""))):return jsonify(error="Credenciais inválidas"),401
+        return jsonify(token=session(c,u),**access(c,u))
+@app.post("/verify")
+@limiter.limit("10 per minute")
+def verify():
+    with db() as c:
+        u=user(c)
+        if not u:return jsonify(error="Entre na conta"),401
+        row=c.execute("SELECT * FROM codes WHERE token=? AND uid=? AND purpose=? AND expires>?",(digest(str(body().get("code",""))),u["id"],"verificação",int(time.time()))).fetchone()
+        if not row:return jsonify(error="Código inválido"),400
+        c.execute("UPDATE users SET verified=1,trial_end=CASE WHEN trial_end=0 THEN ? ELSE trial_end END WHERE id=?",(int(time.time())+5*86400,u["id"]))
+        c.execute("DELETE FROM codes WHERE token=?",(row["token"],))
+        return jsonify(ok=True)
+@app.get("/me")
+def me():
+    with db() as c:
+        u=user(c)
+        return jsonify(**access(c,u)) if u else (jsonify(error="Entre na conta"),401)
+@app.post("/logout")
+def logout():
+    with db() as c:c.execute("DELETE FROM sessions WHERE token=?",(digest(request.headers.get("Authorization","")[7:]),))
+    return jsonify(ok=True)
+@app.post("/recover")
+@limiter.limit("5 per hour")
+def recover():
+    try:
+        with db() as c:
+            u=c.execute("SELECT * FROM users WHERE email=?",(str(body().get("email","")).strip().lower(),)).fetchone()
+            if u:send_code(c,u,"recuperação")
+    except Exception:pass
+    return jsonify(ok=True)
+@app.post("/reset")
+@limiter.limit("5 per minute")
+def reset():
+    b=body(); p=str(b.get("password",""))
+    if not 10<=len(p)<=128:return jsonify(error="Senha inválida"),400
+    with db() as c:
+        row=c.execute("SELECT * FROM codes WHERE token=? AND purpose=? AND expires>?",(digest(str(b.get("code",""))),"recuperação",int(time.time()))).fetchone()
+        if not row:return jsonify(error="Código inválido"),400
+        c.execute("UPDATE users SET password=? WHERE id=?",(generate_password_hash(p),row["uid"]))
+        c.execute("DELETE FROM sessions WHERE uid=?",(row["uid"],))
+        c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(row["uid"],"recuperação"))
+    return jsonify(ok=True)
+@app.post("/checkout")
+def checkout():
+    if os.environ.get("ENABLE_EXTERNAL_BILLING")!="true":return jsonify(error="Pagamento externo não habilitado"),503
+    with db() as c:
+        u=user(c)
+        if not u or not u["verified"]:return jsonify(error="Conta verificada necessária"),401
+        if c.execute("SELECT 1 FROM subscriptions WHERE uid=? AND status IN ('active','trialing') AND period_end>?",(u["id"],int(time.time()))).fetchone():return jsonify(error="Já existe assinatura"),409
+        if not u["customer"]:
+            customer=stripe.Customer.create(email=u["email"],idempotency_key="rotabr-customer-"+str(u["id"]))
+            c.execute("UPDATE users SET customer=? WHERE id=?",(customer.id,u["id"]))
+            customer_id=customer.id
+        else:customer_id=u["customer"]
+        root=os.environ["PUBLIC_URL"].rstrip("/")
+        checkout=stripe.checkout.Session.create(mode="subscription",customer=customer_id,line_items=[{"price":os.environ["STRIPE_PRICE_ID"],"quantity":1}],payment_method_types=["card"],success_url=root+"/payment-return",cancel_url=root+"/payment-return")
+        return jsonify(url=checkout.url)
+@app.get("/payment-return")
+def payment_return():return "Retorne ao RotaBR e atualize sua assinatura."
+@app.post("/stripe/webhook")
+def webhook():
+    try:event=stripe.Webhook.construct_event(request.get_data(),request.headers.get("Stripe-Signature",""),os.environ["STRIPE_WEBHOOK_SECRET"])
+    except Exception:return "",400
+    if event["type"] in ("customer.subscription.created","customer.subscription.updated","customer.subscription.deleted"):
+        obj=event["data"]["object"]
+        sub=stripe.Subscription.retrieve(obj["id"])
+        with db() as c:
+            u=c.execute("SELECT id FROM users WHERE customer=?",(sub["customer"],)).fetchone()
+            if u:
+                items=sub["items"]["data"]
+                valid=[i for i in items if i["price"]["id"]==os.environ["STRIPE_PRICE_ID"]]
+                end=max([i.get("current_period_end",sub.get("current_period_end",0)) for i in valid] or [0])
+                c.execute("INSERT INTO subscriptions VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,period_end=excluded.period_end",(sub["id"],u["id"],sub["status"] if valid else "invalid",end))
+    return "",200
+@app.get("/admin/summary")
+def admin():
+    secret=os.environ.get("ADMIN_TOKEN")
+    if not secret or not hmac.compare_digest(request.headers.get("Authorization",""),"Bearer "+secret):return "",401
+    with db() as c:
+        return jsonify(users=c.execute("SELECT count(*) FROM users").fetchone()[0],trial=c.execute("SELECT count(*) FROM users WHERE verified=1 AND trial_end>?",(int(time.time()),)).fetchone()[0],active=c.execute("SELECT count(DISTINCT uid) FROM subscriptions WHERE status='active' AND period_end>?",(int(time.time()),)).fetchone()[0])
