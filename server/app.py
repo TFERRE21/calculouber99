@@ -4,22 +4,23 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.security import generate_password_hash, check_password_hash
 import stripe
+from server.storage import require_database, ready, open_existing
 
 app=Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"]=16384
 
 def persistent_storage_ready():
-    # Require a writable, mounted data directory before enabling paid service.
-    from pathlib import Path
-    p=Path(DB).resolve()
-    return Path("/data") in p.parents and os.path.ismount("/data") and os.access(p.parent,os.W_OK)
+    return ready(DB)
 limiter=Limiter(get_remote_address,app=app,default_limits=["120 per minute"],storage_uri=os.environ.get("RATE_LIMIT_STORAGE","memory://"))
 DB=os.environ.get("ROTABR_DB","/data/rotabr.sqlite3")
+os.umask(0o077)
+require_database(DB)
 stripe.api_key=os.environ.get("STRIPE_SECRET_KEY")
 def db():
-    c=sqlite3.connect(DB,timeout=10)
+    c=open_existing(DB)
     c.row_factory=sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
+    c.execute("PRAGMA synchronous=FULL")
     return c
 with db() as c:
     c.executescript("""CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL,created INTEGER NOT NULL,trial_end INTEGER NOT NULL,verified INTEGER DEFAULT 0,customer TEXT UNIQUE); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),expires INTEGER); CREATE TABLE IF NOT EXISTS codes(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),purpose TEXT,expires INTEGER); CREATE TABLE IF NOT EXISTS subscriptions(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),status TEXT,period_end INTEGER);""")
