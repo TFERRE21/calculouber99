@@ -17,6 +17,34 @@ def db():
     return c
 with db() as c:
     c.executescript("""CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,password TEXT NOT NULL,created INTEGER NOT NULL,trial_end INTEGER NOT NULL,verified INTEGER DEFAULT 0,customer TEXT UNIQUE); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),expires INTEGER); CREATE TABLE IF NOT EXISTS codes(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),purpose TEXT,expires INTEGER); CREATE TABLE IF NOT EXISTS subscriptions(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users(id),status TEXT,period_end INTEGER);""")
+with db() as c:
+    c.execute("CREATE TABLE IF NOT EXISTS checkout_attempts(uid INTEGER PRIMARY KEY REFERENCES users(id), session_id TEXT, attempt TEXT NOT NULL)")
+    c.execute("CREATE TABLE IF NOT EXISTS billing_sync(uid INTEGER PRIMARY KEY REFERENCES users(id), checked INTEGER NOT NULL)")
+
+def sync_customer(uid, customer, force=False):
+    if not customer or not stripe.api_key:return False
+    with db() as c:
+        last=c.execute("SELECT checked FROM billing_sync WHERE uid=?",(uid,)).fetchone()
+    if not force and last and time.time()-last["checked"]<60:return True
+    price=os.environ["STRIPE_PRICE_ID"]
+    seen=[]
+    try:
+        for sub in stripe.Subscription.list(customer=customer,status="all",limit=100).auto_paging_iter():
+            valid=[i for i in sub["items"]["data"] if i["price"]["id"]==price]
+            if not valid:continue
+            end=max(i.get("current_period_end",sub.get("current_period_end",0)) for i in valid)
+            seen.append((sub["id"],uid,sub["status"],end))
+    except stripe.StripeError as e:
+        app.logger.warning("RotaBR sync failed: %s",type(e).__name__)
+        return False
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("UPDATE subscriptions SET status='unconfirmed' WHERE uid=?",(uid,))
+        for row in seen:
+            c.execute("INSERT INTO subscriptions VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,period_end=excluded.period_end WHERE subscriptions.uid=excluded.uid",row)
+        c.execute("INSERT INTO billing_sync VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET checked=excluded.checked",(uid,int(time.time())))
+    return True
+
 def digest(t): return hashlib.sha256(t.encode()).hexdigest()
 def body(): return request.get_json(silent=True) or {}
 def session(c,u):
@@ -47,7 +75,7 @@ def index(): return jsonify(service="RotaBR",status="online",health="/health")
 def health(): return jsonify(ok=True)
 @app.get("/readiness")
 def readiness():
-    return jsonify(api=True,email_configured=bool(os.environ.get("RESEND_API_KEY") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_WEBHOOK_SECRET") and os.environ.get("STRIPE_PRICE_ID")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=DB.startswith("/data/"))
+    return jsonify(api=True,email_configured=bool(os.environ.get("RESEND_API_KEY") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_PRICE_ID")),webhook_configured=bool(os.environ.get("STRIPE_WEBHOOK_SECRET")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=DB.startswith("/data/"))
 @app.post("/register")
 @limiter.limit("5 per hour")
 def register():
@@ -84,7 +112,9 @@ def verify():
 def me():
     with db() as c:
         u=user(c)
-        return jsonify(**access(c,u)) if u else (jsonify(error="Entre na conta"),401)
+        if not u:return jsonify(error="Entre na conta"),401
+    if u["customer"]:sync_customer(u["id"],u["customer"])
+    with db() as c:return jsonify(**access(c,u),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true")
 @app.post("/logout")
 def logout():
     with db() as c:c.execute("DELETE FROM sessions WHERE token=?",(digest(request.headers.get("Authorization","")[7:]),))
@@ -124,20 +154,50 @@ def reset():
         c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(row["uid"],"recuperação"))
     return jsonify(ok=True)
 @app.post("/checkout")
+@limiter.limit("6 per minute")
 def checkout():
-    if os.environ.get("ENABLE_EXTERNAL_BILLING")!="true":return jsonify(error="Pagamento externo não habilitado"),503
+    if os.environ.get("ENABLE_EXTERNAL_BILLING")!="true" or not stripe.api_key:return jsonify(error="Pagamento externo não habilitado"),503
     with db() as c:
         u=user(c)
         if not u or not u["verified"]:return jsonify(error="Conta verificada necessária"),401
-        if c.execute("SELECT 1 FROM subscriptions WHERE uid=? AND status IN ('active','trialing') AND period_end>?",(u["id"],int(time.time()))).fetchone():return jsonify(error="Já existe assinatura"),409
-        if not u["customer"]:
-            customer=stripe.Customer.create(email=u["email"],idempotency_key="rotabr-customer-"+str(u["id"]))
-            c.execute("UPDATE users SET customer=? WHERE id=?",(customer.id,u["id"]))
+        if u["trial_end"]>time.time():return jsonify(error="Seu período gratuito ainda está ativo. Nenhuma cobrança necessária."),409
+        uid=u["id"]
+        customer_id=u["customer"]
+    try:
+        if not customer_id:
+            customer=stripe.Customer.create(email=u["email"],metadata={"app":"rotabr","uid":str(uid)},idempotency_key="rotabr-customer-"+str(uid))
             customer_id=customer.id
-        else:customer_id=u["customer"]
+            with db() as c:c.execute("UPDATE users SET customer=? WHERE id=? AND customer IS NULL",(customer_id,uid))
+        if not sync_customer(uid,customer_id,True):return jsonify(error="Não foi possível verificar assinaturas"),503
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM subscriptions WHERE uid=? AND status IN ('active','trialing','past_due','unpaid','incomplete','paused')",(uid,)).fetchone():return jsonify(error="Já existe assinatura. Gerencie-a antes de contratar outra."),409
+            old=c.execute("SELECT * FROM checkout_attempts WHERE uid=?",(uid,)).fetchone()
+            if old and old["session_id"]:
+                prior=stripe.checkout.Session.retrieve(old["session_id"])
+                if prior.status=="open":return jsonify(url=prior.url)
+                if prior.status=="complete":return jsonify(error="Pagamento em confirmação. Atualize seu acesso."),409
+            attempt=old["attempt"] if old and not old["session_id"] else secrets.token_hex(24)
+            c.execute("INSERT INTO checkout_attempts VALUES(?,NULL,?) ON CONFLICT(uid) DO UPDATE SET session_id=NULL,attempt=excluded.attempt",(uid,attempt))
         root=os.environ["PUBLIC_URL"].rstrip("/")
-        checkout=stripe.checkout.Session.create(mode="subscription",customer=customer_id,line_items=[{"price":os.environ["STRIPE_PRICE_ID"],"quantity":1}],payment_method_types=["card"],success_url=root+"/payment-return",cancel_url=root+"/payment-return")
+        checkout=stripe.checkout.Session.create(mode="subscription",customer=customer_id,line_items=[{"price":os.environ["STRIPE_PRICE_ID"],"quantity":1}],payment_method_types=["card"],metadata={"app":"rotabr","uid":str(uid)},subscription_data={"metadata":{"app":"rotabr","uid":str(uid)}},success_url=root+"/payment-return",cancel_url=root+"/payment-return",idempotency_key="rotabr-checkout-"+attempt)
+        with db() as c:c.execute("UPDATE checkout_attempts SET session_id=? WHERE uid=? AND attempt=?",(checkout.id,uid,attempt))
         return jsonify(url=checkout.url)
+    except stripe.StripeError as e:
+        app.logger.warning("RotaBR checkout failed: %s",type(e).__name__)
+        return jsonify(error="Não foi possível abrir o pagamento"),502
+
+@app.post("/billing/portal")
+def portal():
+    if os.environ.get("ENABLE_EXTERNAL_BILLING")!="true" or not stripe.api_key:return jsonify(error="Pagamento externo não habilitado"),503
+    with db() as c:
+        u=user(c)
+        if not u or not u["verified"] or not u["customer"]:return jsonify(error="Assinatura não localizada"),404
+    try:
+        portal=stripe.billing_portal.Session.create(customer=u["customer"],return_url=os.environ["PUBLIC_URL"].rstrip("/")+"/payment-return")
+        return jsonify(url=portal.url)
+    except stripe.StripeError:return jsonify(error="Portal de assinatura indisponível"),503
+
 @app.get("/payment-return")
 def payment_return():return "Retorne ao RotaBR e atualize sua assinatura."
 @app.post("/stripe/webhook")
