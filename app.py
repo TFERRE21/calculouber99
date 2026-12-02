@@ -13,6 +13,8 @@ if not os.environ.get("ROTABR_DB"):
 
 os.environ.setdefault("PUBLIC_URL", "https://rotabr.vps11710.panel.icontainer.work")
 os.environ.setdefault("ENABLE_EXTERNAL_BILLING", "false")
+os.environ.setdefault("MAIL_FROM", "RotaBR <rotabr@oolivo.com.br>")
+os.environ.setdefault("STRIPE_PRICE_ID", "price_1UiFvGCCSBhBJictdd4UsSuV")
 
 from server.app import app
 

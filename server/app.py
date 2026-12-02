@@ -38,13 +38,16 @@ def send_code(c,u,purpose):
     token=secrets.token_urlsafe(32)
     c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(u["id"],purpose))
     c.execute("INSERT INTO codes VALUES(?,?,?,?)",(digest(token),u["id"],purpose,int(time.time())+1800))
-    payload={"from":os.environ["MAIL_FROM"],"to":[u["email"]],"subject":"RotaBR - código de segurança","text":"Seu código de "+purpose+": "+token+" (válido por 30 minutos)."}
+    payload={"from":os.environ.get("MAIL_FROM","RotaBR <rotabr@oolivo.com.br>"),"to":[u["email"]],"subject":"RotaBR - código de segurança","text":"Seu código de "+purpose+": "+token+" (válido por 30 minutos)."}
     req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},method="POST")
     with urllib.request.urlopen(req,timeout=15) as response: response.read()
 @app.get("/")
 def index(): return jsonify(service="RotaBR",status="online",health="/health")
 @app.get("/health")
 def health(): return jsonify(ok=True)
+@app.get("/readiness")
+def readiness():
+    return jsonify(api=True,email_configured=bool(os.environ.get("RESEND_API_KEY") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_WEBHOOK_SECRET") and os.environ.get("STRIPE_PRICE_ID")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=DB.startswith("/data/"))
 @app.post("/register")
 @limiter.limit("5 per hour")
 def register():
@@ -143,10 +146,10 @@ def webhook():
     except Exception:return "",400
     if event["type"] in ("customer.subscription.created","customer.subscription.updated","customer.subscription.deleted"):
         obj=event["data"]["object"]
-        sub=stripe.Subscription.retrieve(obj["id"])
         with db() as c:
-            u=c.execute("SELECT id FROM users WHERE customer=?",(sub["customer"],)).fetchone()
+            u=c.execute("SELECT id FROM users WHERE customer=?",(obj["customer"],)).fetchone()
             if u:
+                sub=stripe.Subscription.retrieve(obj["id"])
                 items=sub["items"]["data"]
                 valid=[i for i in items if i["price"]["id"]==os.environ["STRIPE_PRICE_ID"]]
                 end=max([i.get("current_period_end",sub.get("current_period_end",0)) for i in valid] or [0])
