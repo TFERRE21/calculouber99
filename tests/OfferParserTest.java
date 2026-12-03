@@ -16,6 +16,13 @@ public class OfferParserTest {
   if(OfferParser.parse("Aceitar entrega R$ 12,00 5 km 20 min",true,false)!=null)throw new AssertionError("missing total");
   if(OfferParser.parse("Aceitar viagem R$ 12,00 embarque 5 min 1 km viagem 15 min 4 km",false,true)!=null)throw new AssertionError("mixed mode");
   if(OfferParser.parse("Aceitar oferta de corrida R$ 12,00 embarque 5 min 1 km viagem 15 min 4 km",false,true)==null)throw new AssertionError("driver offer");
-  System.out.println("12 synthetic parser cases passed");
+  String screen="Pgto. no app Prioritário R$7,20 R$1,40/km R$2,23 por deslocamento incl. 4,92 110 corridas CPF e Cartão verif. 7 min (1,6 km) EMBARQUE 8 min (3,5 km) DESTINO";
+  OfferParser.Offer n=OfferParser.parse99(screen);
+  if(n==null||Math.abs(n.fare-7.2)>.001||Math.abs(n.km-5.1)>.001||Math.abs(n.minutes-15)>.001)throw new AssertionError("99 screenshot fixture");
+  if(OfferParser.parse99(screen+" R$9,00")!=null)throw new AssertionError("ambiguous fare");
+  if(OfferParser.parse99(screen.replace("R$1,40/km","R$5,40/km"))!=null)throw new AssertionError("inconsistent rate");
+  if(OfferParser.parse99(screen.replace("Pgto. no app","Histórico"))!=null)throw new AssertionError("missing offer marker");
+  if(OfferParser.parse(screen)!=null)throw new AssertionError("99 exception must not affect other platforms");
+  System.out.println("17 parser cases passed");
  }
 }

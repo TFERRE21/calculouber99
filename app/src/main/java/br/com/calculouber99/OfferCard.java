@@ -10,7 +10,7 @@ final class OfferCard {
   int[] accent=dark?vivid:colors;
   LinearLayout card=new LinearLayout(c);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));
   GradientDrawable bg=new GradientDrawable();bg.setColor(dark?0xff15241e:fills[r]);bg.setCornerRadius(dp(c,18));bg.setStroke(dp(c,2),accent[r]);card.setBackground(bg);
-  card.addView(text(c,(demo?"SIMULAÇÃO • ":"")+platform+"  |  "+Calc.title(r),13,accent[r],true));
+  card.addView(text(c,(demo?"SIMULAÇÃO • ":"")+platform+"  |  "+new String[]{"NÃO ATINGE AS METAS","PRÓXIMA DA META","VALE A PENA"}[r],13,accent[r],true));
   card.addView(text(c,Calc.money(f)+"  •  "+String.format(new Locale("pt","BR"),"%.1f km  •  %.0f min",k,m),15,foreground,true));
   double profit=f-k*Calc.cost(c);double[] values={f/k,f*60/m,profit,100*profit/Math.max(.01,f)};
   double[] goals={Calc.v(c,"goalKm",2),Calc.v(c,"goalHour",40),Calc.v(c,"goalProfit",0),Calc.v(c,"goalMargin",0)};

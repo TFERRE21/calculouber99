@@ -37,8 +37,8 @@ jobs:
           java -cp "$RUNNER_TEMP/parser" br.com.calculouber99.OfferParserTest
       - name: Build and validate debug (internal testing only)
         run: gradle :app:assembleManualDebug :app:lintManualDebug :app:assembleAutoDebug :app:lintAutoDebug --stacktrace
-      - name: Build signed production APK
-        if: github.ref == 'refs/heads/main'
+      - name: Build signed Auto review bundle
+        if: github.ref == 'refs/heads/copiloto-auto-28'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -46,67 +46,19 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          : "${KEYSTORE_BASE64:?Configure ANDROID_KEYSTORE_BASE64}"
-          : "${ANDROID_KEYSTORE_PASSWORD:?Configure ANDROID_KEYSTORE_PASSWORD}"
-          : "${ANDROID_KEY_ALIAS:?Configure ANDROID_KEY_ALIAS}"
-          : "${ANDROID_KEY_PASSWORD:?Configure ANDROID_KEY_PASSWORD}"
+          : "${KEYSTORE_BASE64:?Signing key required}"
           umask 077
-          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/calcula-release.jks"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/rotabr-review.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
-          gradle :app:assembleManualRelease :app:bundleAutoRelease
-          cp app/build/outputs/apk/manual/release/app-manual-release.apk RotaBR.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RotaBR.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree RotaBR.apk AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
-          if grep -E 'BIND_ACCESSIBILITY_SERVICE|SYSTEM_ALERT_WINDOW|READ_SMS|RECEIVE_SMS|BIND_NOTIFICATION_LISTENER_SERVICE' "$RUNNER_TEMP/manifest.txt"; then
-            echo "Unexpected sensitive permission"; exit 1
-          fi
-          sha256sum RotaBR.apk > SHA256SUMS.txt
+          gradle :app:bundleAutoRelease
           cp app/build/outputs/bundle/autoRelease/app-auto-release.aab RotaBR-Auto-Review.aab
+          jarsigner -verify RotaBR-Auto-Review.aab
+          sha256sum RotaBR-Auto-Review.aab > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/copiloto-auto-28'
         with:
-          name: RotaBR-Release
+          name: RotaBR-Auto-2.8-Review
           path: |
-            RotaBR.apk
+            RotaBR-Auto-Review.aab
             SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
-        with:
-          name: RotaBR-Auto-Review
-          path: RotaBR-Auto-Review.aab
-      - name: Publish signed preview APK
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
-          test -n "$VERSION"
-          gh release create "preview-v${VERSION}-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR ${VERSION} - Preview ${GITHUB_RUN_NUMBER}" --notes "Edicao MANUAL para testes. Nao analisa automaticamente ofertas. Nao comercializar."
-      - name: Publish preview update index
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging RotaBR.apk)
-          badging=$(printf '%s\n' "$badging" | sed -n '1p')
-          export APP_CODE=$(printf '%s' "$badging" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
-          export APP_VERSION=$(printf '%s' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
-          export APK_TAG="preview-v${APP_VERSION}-build-${GITHUB_RUN_NUMBER}"
-          gh release view "$APK_TAG" --json assets --jq '.assets[].name' | grep -Fx 'RotaBR.apk'
-          python3 - <<'PY'
-          import hashlib,json,os
-          from pathlib import Path
-          Path("update.json").write_text(json.dumps({"package":"br.com.calculouber99","channel":"manual-preview","versionName":os.environ["APP_VERSION"],"versionCode":int(os.environ["APP_CODE"]),"url":"https://github.com/TFERRE21/calculouber99/releases/download/"+os.environ["APK_TAG"]+"/RotaBR.apk","sha256":hashlib.sha256(Path("RotaBR.apk").read_bytes()).hexdigest()}),encoding="utf-8")
-          PY
-          if gh release view rotabr-preview-channel >/dev/null 2>&1; then
-            gh release upload rotabr-preview-channel update.json --clobber
-          else
-            gh release create rotabr-preview-channel update.json --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR — canal de atualizações de avaliação" --notes "Índice de versões do APK manual. Não é um APK nem um canal Google Play."
-          fi
-      - name: Publish production APK
-        if: github.ref == 'refs/heads/main' && vars.ROTABR_PUBLIC_RELEASE_APPROVED == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "android-v2.7-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."
