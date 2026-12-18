@@ -22,7 +22,7 @@ def region(uf):
         if uf in states.split():return label
     raise ValueError()
 
-def attach(app,db,user,limiter):
+def attach(app,db,user,limiter,can_create=lambda u:False):
     with db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS portraits(uid INTEGER PRIMARY KEY,face TEXT DEFAULT '',bike TEXT DEFAULT '',shared INTEGER DEFAULT 0);
@@ -41,16 +41,23 @@ def attach(app,db,user,limiter):
         payload=request.get_json(silent=True)
         if not isinstance(payload,dict):return jsonify(error="Dados inválidos"),400
         try:
+            paid_uid=None
+            if payload.get("op")=="create":
+                with db() as check:
+                    actor=user(check)
+                if not actor or not actor["verified"]:return jsonify(error="Confirme sua conta"),401
+                if not can_create(actor):return jsonify(error="Criar grupo exige plano Pedal Brasil ativo."),403
+                paid_uid=actor["id"]
             with db() as c:
                 c.execute("BEGIN IMMEDIATE")
                 u=user(c)
                 if not u or not u["verified"]:return jsonify(error="Entre e confirme seu e-mail"),401
-                return handle(c,u["id"],payload,int(time.time()))
+                return handle(c,u["id"],payload,int(time.time()),paid_uid==u["id"])
         except sqlite3.IntegrityError:return jsonify(error="Este nome já está em uso"),409
         except (TypeError,ValueError,KeyError,OverflowError,OSError):
             return jsonify(error="Confira os campos, a foto e os dados do pedal."),400
 
-def handle(c,uid,b,now):
+def handle(c,uid,b,now,paid=False):
     def one(sql,*params):return c.execute(sql,params).fetchone()
     def many(sql,*params):return [dict(r) for r in c.execute(sql,params)]
     def fail(s):return jsonify(error=s),403
@@ -66,6 +73,7 @@ def handle(c,uid,b,now):
         c.execute("""INSERT INTO cyclists(uid,nick,city,state,region,country,visible,seen) VALUES(?,?,?,?,?,?,?,?)
         ON CONFLICT(uid) DO UPDATE SET nick=excluded.nick,city=excluded.city,state=excluded.state,region=excluded.region,country=excluded.country,visible=excluded.visible,seen=excluded.seen""",(uid,nick,required(b,"city",48),state,area,country,int(b.get("visible") is True),now))
         return jsonify(ok=True)
+    if me is None and act=="rank" and b.get("scope")=="global":me={"team":None}
     if me is None:return jsonify(setup=True)
     team=me["team"]
     club=one("SELECT * FROM clubs WHERE id=?",team)
@@ -86,6 +94,9 @@ def handle(c,uid,b,now):
     if act=="presence":
         c.execute("UPDATE cyclists SET seen=? WHERE uid=?",(now if b.get("online") else 0,uid))
         return jsonify(ok=True)
+    if act=="dashboard":
+        p=one("SELECT face,bike FROM portraits WHERE uid=?",uid)
+        return jsonify(nick=me["nick"],city=me["city"],state=me["state"],title=club["title"] if club else "",face=p["face"] if p else "",bike=p["bike"] if p else "")
     if act=="summary":
         result=dict(me)
         result.update(admin=admin,month=month)
@@ -121,6 +132,7 @@ def handle(c,uid,b,now):
         pos=next((n for n,x in enumerate(rows,1) if x["id"]==target),0)
         return jsonify(rows=rows[:100],position=pos,total=len(rows))
     if act=="create":
+        if not paid:return fail("Plano ativo necessário")
         if team:return fail("Você já participa de uma equipe")
         cur=c.execute("INSERT INTO clubs(owner,title,bio,photo,invite,paircode) VALUES(?,?,?,?,?,?)",(uid,required(b,"title",44),clean(b.get("bio"))[:240],picture(b),secrets.token_hex(5),secrets.token_hex(6)))
         c.execute("UPDATE cyclists SET team=?,joined=? WHERE uid=?",(cur.lastrowid,now,uid))

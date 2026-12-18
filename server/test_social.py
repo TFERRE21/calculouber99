@@ -12,8 +12,8 @@ class Social(unittest.TestCase):
         attach(app,api.db,api.user,api.limiter)
         with app.app_context(),api.db() as c:
             t=1703000000
-            def call(i,op,**kw):
-                r=handle(c,i,dict(op=op,**kw),t)
+            def call(i,op,paid=False,**kw):
+                r=handle(c,i,dict(op=op,**kw),t,paid)
                 if type(r)==tuple:return r[1]
                 return r.json
             for i,km in [(1,10),(2,20),(3,30),(4,40)]:
@@ -22,8 +22,11 @@ class Social(unittest.TestCase):
             self.assertEqual(call(1,"rank",scope="city")["total"],2)
             self.assertEqual(call(1,"rank",scope="state")["total"],2)
             for scope in ("region","country","global"):self.assertEqual(call(1,"rank",scope=scope)["total"],4)
-            call(1,"create",title="A")
-            call(3,"create",title="B")
+            self.assertEqual(call(1,"create",title="A"),403)
+            self.assertEqual(call(1,"create",title="A",active=True),403)
+            call(1,"create",title="A",paid=True)
+            self.assertEqual(call(1,"dashboard")["title"],"A")
+            call(3,"create",title="B",paid=True)
             a=call(1,"summary")
             self.assertEqual(call(2,"join",code="bad"),403)
             call(2,"join",code=a["invite"])

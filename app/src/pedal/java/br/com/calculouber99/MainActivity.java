@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
   TextView more=text(brand,"Ajustes",15,lime);more.setLayoutParams(new LinearLayout.LayoutParams(-2,-1));more.setGravity(Gravity.CENTER);more.setOnClickListener(v->settings());
   ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(15),dp(10),dp(15),dp(28));scroll.addView(body);
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);nav.setBackgroundColor(white);root.addView(nav,-1,dp(58));
-  String[] names={"Início","Pedalar","Histórico","Plano","Grupos"};Runnable[] actions={this::home,this::ride,this::history,this::plan,this::groups};
+  String[] names={"Perfil","Pedalar","Histórico","Ranking","Grupos"};Runnable[] actions={this::home,this::ride,this::history,this::rankStart,this::groups};
   for(int i=0;i<5;i++){int k=i;TextView b=text(nav,names[i],12,k==tab?dark:gray);b.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));b.setGravity(Gravity.CENTER);if(tab==k){b.setTypeface(Typeface.DEFAULT_BOLD);b.setBackground(bg(lime,16));}b.setOnClickListener(v->actions[k].run());}
   if(!unlocked){nav.setVisibility(View.GONE);more.setVisibility(View.GONE);}
   setContentView(root);root.requestApplyInsets();text(body,title,25,dark);
@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
  protected void onPause(){foreground=false;timer.removeCallbacks(heartbeat);if(unlocked&&prefs.getBoolean("community",false))silent(obj("presence","online",false));timer.removeCallbacks(ticker);if(map!=null)map.onPause();super.onPause();}
  protected void onResume(){super.onResume();foreground=true;pulse();if(map!=null)map.onResume();if("Meu pedal".equals(currentPage)){timer.removeCallbacks(ticker);timer.post(ticker);}Updates.check(this,false);}
  protected void onDestroy(){timer.removeCallbacksAndMessages(null);if(map!=null)map.onDetach();queue.shutdown();super.onDestroy();}
- public void onBackPressed(){if(!unlocked){if(!busy)super.onBackPressed();return;}if("Visão geral".equals(currentPage))super.onBackPressed();else home();}
+ public void onBackPressed(){if(!unlocked){if(!busy)super.onBackPressed();return;}if("Meu perfil".equals(currentPage))super.onBackPressed();else home();}
  JSONArray rides(){try{return new JSONArray(prefs.getString("rides","[]"));}catch(Exception e){return new JSONArray();}}
  final ZoneId zone=ZoneId.of("America/Sao_Paulo");
  class Challenge {
@@ -112,8 +112,49 @@ public class MainActivity extends Activity {
   panel.setOnClickListener(v->plan());
  }
  String date(JSONObject o){return android.text.format.DateFormat.format("dd/MM/yyyy  •  HH:mm",o.optLong("id")).toString();}
+ void rankStart(){ranking(false,4);}
+ void openProfile(){ask(obj("summary"),this::profileForm);}
+ void shortcut(LinearLayout row,String label,Runnable action){
+  TextView t=text(row,label,16,dark);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);lp.setMargins(dp(3),dp(9),dp(3),0);t.setLayoutParams(lp);t.setGravity(Gravity.CENTER);t.setTypeface(Typeface.DEFAULT_BOLD);t.setBackground(bg(lime,15));t.setOnClickListener(v->action.run());
+ }
+ ImageView profilePic(LinearLayout row,String label,int weight){
+  ImageView pic=new ImageView(this);pic.setContentDescription(label);pic.setImageResource(getApplicationInfo().icon);pic.setBackground(bg(0xff24473f,20));pic.setClipToOutline(true);pic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(104),weight);lp.setMargins(dp(3),0,dp(3),0);row.addView(pic,lp);pic.setOnClickListener(v->portraits(0));return pic;
+ }
+ Bitmap smallPhoto(String raw){
+  if(raw.isEmpty())return null;
+  byte[] data=android.util.Base64.decode(raw,0);BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,o);
+  return o.outWidth>512||o.outHeight>512?null:BitmapFactory.decodeByteArray(data,0,data.length);
+ }
  void home(){
-  page("Visão geral",0);
+  page("Meu perfil",0);
+  LinearLayout dest=body,profile=box(body,dark,14),photos=new LinearLayout(this);profile.addView(photos,-1,-2);
+  ImageView face=profilePic(photos,"Foto do ciclista",1),bike=profilePic(photos,"Foto da bicicleta",2);
+  TextView nick=text(profile,Account.profile.optString("name","Ciclista"),23,white);
+  TextView city=text(profile,"Editar meu perfil  ›",14,lime);city.setOnClickListener(v->openProfile());nick.setOnClickListener(v->openProfile());
+  TextView group=text(profile,"Meu grupo  ›",16,white);group.setOnClickListener(v->groups());
+  btn(profile,"Fotos • ciclista e bicicleta",green,()->portraits(0));
+  LinearLayout links=new LinearLayout(this);body.addView(links,-1,-2);shortcut(links,"Ranking",this::rankStart);shortcut(links,"Grupos",this::groups);
+  String owner=Account.token();
+  new Thread(()->{try{
+   JSONObject r=Account.call(SOCIAL,obj("dashboard"),owner);
+   Bitmap f=smallPhoto(r.optString("face")),b=smallPhoto(r.optString("bike"));
+   runOnUiThread(()->{
+    if(isDestroyed()||body!=dest||!unlocked||!owner.equals(Account.token()))return;
+    if(f!=null){face.setScaleType(ImageView.ScaleType.CENTER_CROP);face.setImageBitmap(f);}
+    if(b!=null){bike.setScaleType(ImageView.ScaleType.FIT_CENTER);bike.setImageBitmap(b);}
+    if(r.optBoolean("setup")){city.setText("Completar perfil  ›");group.setText("Conhecer grupos  ›");return;}
+    nick.setText(r.optString("nick"));city.setText(r.optString("city")+" • "+r.optString("state")+"    Editar  ›");
+    group.setText(r.optString("title").isEmpty()?"Sem grupo • entrar por convite  ›":"Grupo • "+r.optString("title")+"  ›");
+   });
+  }catch(Exception e){runOnUiThread(()->{if(body==dest)group.setText("Grupo indisponível • tentar novamente  ›");});}}).start();
+  JSONArray saved=rides();long total=0,best=0,elapsed=0;double high=0;
+  for(int i=0;i<saved.length();i++){JSONObject item=saved.optJSONObject(i);if(item==null)continue;long dist=item.optLong("m");total+=dist;best=Math.max(best,dist);elapsed+=item.optLong("ms");high=Math.max(high,item.optDouble("peak",0));}
+  LinearLayout stats=box(body,white,15);text(stats,"TOTAL PERCORRIDO",12,gray);text(stats,fmt("%.2f km",total/1000.),30,dark);
+  text(stats,saved.length()+" pedais   •   "+TripService.clock(elapsed),15,green);
+  text(stats,"Recordes pessoais",18,dark);
+  text(stats,saved.length()==0?"Salve seu primeiro pedal para registrar seus recordes.":fmt("Maior percurso   %.2f km\nVelocidade máxima   %.1f km/h",best/1000.,high),16,dark);
+  btn(stats,"Meu plano",green,this::plan);
   Challenge q=new Challenge();long meters=q.m;LinearLayout hero=box(body,dark,19);
   text(hero,"DISTÂNCIA DO MÊS",12,lime);text(hero,fmt("%.2f km",meters/1000.),37,white);
   text(hero,q.days+" dias ativos   •   R$ "+q.discount()+" de desconto estimado",15,lime);
@@ -363,7 +404,7 @@ public class MainActivity extends Activity {
   button("Trocar conta",this::logout);
  }
  void plan(){
-  page("Clube Pedal Brasil",3);Challenge q=new Challenge();long m=q.m;int off=q.discount();
+  page("Clube Pedal Brasil",-1);Challenge q=new Challenge();long m=q.m;int off=q.discount();
   LinearLayout c=box(body,dark,18);text(c,"PLANO MENSAL   •   R$ 30,00",14,lime);text(c,fmt("R$ %d,00",30-off),34,white);
   text(c,fmt("Estimativa após R$ %d de desconto",off),15,lime);
   text(c,q.next(),15,white);
@@ -382,7 +423,7 @@ public class MainActivity extends Activity {
  void club(){
   request(()->Account.call("/pedal/status",null),r->{
    if(!r.optBoolean("verified")){verify();return;}
-   page("Minha assinatura",3);
+   page("Minha assinatura",-1);
    if(!r.optBoolean("enabled")){info("O pagamento ainda não foi liberado. Você pode continuar usando a avaliação.");return;}
    if(r.optBoolean("active")){
     text(body,"Plano ativo",21,green);info("Desconto confirmado neste mês: R$ "+r.optInt("discount")+",00");
@@ -438,7 +479,7 @@ public class MainActivity extends Activity {
   if(!r.optBoolean("setup"))button("Minhas fotos",()->portraits(0));
  }
  void groups(){
-  page("Comunidade",4);button("Atualizar comunidade",this::groups);
+  page("Grupos",4);button("Atualizar grupos",this::groups);info("Entre com um convite ou crie um grupo com plano ativo. Para participar, complete seu perfil.");
   ask(obj("summary"),r->{
    prefs.edit().putBoolean("community",true).putBoolean("ranking",r.optInt("visible")==1).apply();pulse();syncScore();
    LinearLayout hero=box(body,dark,16);
@@ -447,7 +488,7 @@ public class MainActivity extends Activity {
    button("Ranking mensal  •  ciclistas e equipes",()->ranking(false,0));
    int team=r.optInt("team");boolean admin=r.optBoolean("admin");
    if(team==0){
-    text(body,"Encontre seu pelotão",21,dark);button("Criar equipe",()->clubForm(r));
+    text(body,"Encontre seu pelotão",21,dark);button("Criar grupo • plano ativo",()->{LinearLayout before=body;request(()->Account.call("/pedal/status",null),p->{if(body!=before)return;if(p.optBoolean("active"))clubForm(r);else new AlertDialog.Builder(this).setTitle("Plano ativo necessário").setMessage(p.optBoolean("enabled")?"A criação de grupos é exclusiva para assinantes. Você pode entrar por convite.":"Novas assinaturas estão indisponíveis. Você pode entrar por convite.").setPositiveButton("Ver plano",(d,w)->plan()).setNegativeButton("Voltar",null).show();});});
     EditText code=input("Código de convite",1);button("Entrar na equipe",()->change(obj("join","code",val(code))));return;
    }
    imageCard(r.optString("photo"),false);
@@ -493,14 +534,14 @@ public class MainActivity extends Activity {
  }
  void ranking(boolean teams,int scope){
   String[] keys={"city","state","region","country","global"},labels={"Cidade","Estado","Região","País","Global"};
-  page(teams?"Equipes":"Ciclistas",4);
+  page(teams?"Ranking de equipes":"Ranking individual",3);
   button(teams?"Ver ciclistas":"Ver equipes",()->ranking(!teams,scope));
   button("Local • "+labels[scope]+"  ▾",()->new AlertDialog.Builder(this).setItems(labels,(d,i)->ranking(teams,i)).show());
   info("Top 100 do mês • horário de Brasília. "+(teams?"Somamos os km dos membros participantes. O administrador precisa participar para a equipe aparecer.":"Apenas participantes com pedais neste mês."));
-  button("Voltar à comunidade",this::groups);
+  button("Meu perfil e participação",this::openProfile);
   JSONObject score=prefs.getBoolean("ranking",false)?scoreData():null;LinearLayout dest=body;
   request(()->{if(score!=null)Account.call(SOCIAL,score);return Account.call(SOCIAL,obj("rank","scope",keys[scope],"teams",teams));},r->{
-   if(body!=dest)return;int pos=r.optInt("position");JSONArray rows=r.optJSONArray("rows");if(rows==null)return;
+   if(body!=dest)return;int pos=r.optInt("position");JSONArray rows=r.optJSONArray("rows");if(rows==null){if(r.optBoolean("setup"))profileForm(r);return;}
    text(body,pos>0?"Sua posição • "+pos+"º de "+r.optInt("total"):rows.length()==0?"Sem pedais nesta área":"Ainda sem posição",18,dark);
    for(int i=0;i<rows.length();i++){JSONObject p=rows.optJSONObject(i);LinearLayout card=box(body,pos==i+1?lime:white,12);
     text(card,(i+1)+"º   "+p.optString("name"),18,dark);text(card,fmt("%.2f km",p.optLong("meters")/1000.0)+(teams?"  •  "+p.optInt("riders")+" ciclista(s)":""),17,green);text(card,p.optString("city")+" • "+p.optString("state")+" • "+p.optString("country"),13,dark);}

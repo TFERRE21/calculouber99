@@ -364,4 +364,12 @@ def pedal_reward():
     except stripe.StripeError:return jsonify(error="O desconto não foi confirmado. Consulte sua conta."),503
 
 from server.community import attach as attach_community
-attach_community(app,db,user,limiter)
+def club_access(u):
+    if not stripe.api_key or not u["customer"] or not PEDAL_PRICE:return False
+    try:
+        sub=pedal_contracts(u["customer"])[1]
+        if not sub:return False
+        end=sub["items"]["data"][0].get("current_period_end") or sub.get("current_period_end") or 0
+        return end>time.time()
+    except stripe.StripeError:return False
+attach_community(app,db,user,limiter,club_access)
