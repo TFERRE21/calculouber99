@@ -171,7 +171,7 @@ def logout():
     return jsonify(ok=True)
 @app.get("/terms")
 def terms():
-    return "Pedal Brasil — avaliação. GPS e referências às fotos são locais. Mapas online consultam a região no OpenStreetMap. Nome, e-mail e senha são usados para cadastro. A pedido, data, distância e duração são enviadas para validar benefícios. Após confirmação na Stripe, a assinatura de R$ 30 é renovada mensalmente até cancelamento no portal. Benefício mensal por distância e frequência: 100 km em 4 dias ativos dão R$ 5, 250 km em 8 dias dão R$ 10, 400 km em 12 dias dão R$ 15. Dia ativo exige 5 km somados. Vale o maior nível sem acúmulo. Solicite no mês de Brasília, mais de uma hora antes da renovação. Assinaturas antigas continuam separadas."
+    return "Pedal Brasil — avaliação. GPS e referências às fotos são locais. Mapas online consultam a região no OpenStreetMap. Nome, e-mail e senha são usados para cadastro. A pedido, data, distância e duração são enviadas para validar benefícios. Após confirmação na Stripe, a assinatura de R$ 30 é renovada mensalmente até cancelamento no portal. Cadastro e confirmação de e-mail obrigatórios. R$ 5 de desconto por 100 km completos no mês, até R$ 25 a partir de 500 km. Mensalidade mínima de R$ 5. Sem exigência de dias ativos ou acúmulo entre meses. Solicite no mês de Brasília, mais de uma hora antes da renovação. Assinaturas antigas continuam separadas."
 @app.post("/resend-verification")
 @limiter.limit("3 per hour")
 def resend_verification():

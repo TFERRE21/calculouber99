@@ -9,10 +9,11 @@ import java.util.Locale;
 
 public final class TripService extends Service implements LocationListener {
  static volatile boolean live;
+ static volatile String scope;
  static long started,base,lastFix;
  static double metres,speed,peak;
  static final java.util.ArrayList<double[]> points=new java.util.ArrayList<>();
- static java.io.File track(Context c,String name){return new java.io.File(c.getFilesDir(),"pedal_"+name+".csv");}
+ static java.io.File track(Context c,String name){return new java.io.File(c.getFilesDir(),"pedal_"+scope+name+".csv");}
  static java.util.ArrayList<double[]> load(Context c,String name){
   java.util.ArrayList<double[]> list=new java.util.ArrayList<>();
   try(java.io.BufferedReader in=new java.io.BufferedReader(new java.io.FileReader(track(c,name)))){
@@ -30,7 +31,7 @@ public final class TripService extends Service implements LocationListener {
  Location last;
  LocationManager manager;
  Handler h=new Handler(Looper.getMainLooper());
- static android.content.SharedPreferences data(Context c){return c.getSharedPreferences("pedal_track",0);}
+ static android.content.SharedPreferences data(Context c){return c.getSharedPreferences("pedal_track"+scope,0);}
  static long elapsed(Context c){return live?base+SystemClock.elapsedRealtime()-started:data(c).getLong("ms",0);}
  static double km(Context c){return (live?metres:data(c).getFloat("meters",0))/1000;}
  static String clock(long ms){long t=ms/1000;return String.format(Locale.ROOT,"%02d:%02d:%02d",t/3600,t/60%60,t%60);}
@@ -53,7 +54,7 @@ public final class TripService extends Service implements LocationListener {
  // Lint 8.7 fails to resolve this service across flavors. CI checks both packaged manifests.
  @android.annotation.SuppressLint("ForegroundServiceType")
  public int onStartCommand(Intent i,int flags,int n){
-  if(i==null||"pause".equals(i.getAction())){pause();return START_NOT_STICKY;}
+  if(scope==null||i==null||"pause".equals(i.getAction())){pause();return START_NOT_STICKY;}
   if(live)return START_NOT_STICKY;
   manager=getSystemService(LocationManager.class);
   try{

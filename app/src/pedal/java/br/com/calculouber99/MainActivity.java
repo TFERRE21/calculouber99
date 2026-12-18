@@ -58,20 +58,21 @@ public class MainActivity extends Activity {
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);nav.setBackgroundColor(white);root.addView(nav,-1,dp(58));
   String[] names={"Início","Pedalar","Histórico","Plano"};Runnable[] actions={this::home,this::ride,this::history,this::plan};
   for(int i=0;i<4;i++){int k=i;TextView b=text(nav,names[i],14,k==tab?dark:gray);b.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));b.setGravity(Gravity.CENTER);if(tab==k){b.setTypeface(Typeface.DEFAULT_BOLD);b.setBackground(bg(lime,16));}b.setOnClickListener(v->actions[k].run());}
+  if(!unlocked){nav.setVisibility(View.GONE);more.setVisibility(View.GONE);}
   setContentView(root);root.requestApplyInsets();text(body,title,25,dark);
  }
  public void onCreate(Bundle b){
   super.onCreate(b);prefs=getSharedPreferences("pedalBrasil",0);Account.init(this);
   org.osmdroid.config.IConfigurationProvider conf=org.osmdroid.config.Configuration.getInstance();conf.setUserAgentValue("PedalBrasil/4.0 (https://github.com/TFERRE21/calculouber99)");conf.setOsmdroidBasePath(new File(getCacheDir(),"osm"));conf.setOsmdroidTileCache(new File(getCacheDir(),"osm/tiles"));conf.setExpirationExtendedDuration(604800000L);
   if(b!=null){photoRide=b.getString("photo","");exportRide=b.getString("export","");}
-  if(TripService.live||"trip.open".equals(getIntent().getAction()))ride();else home();
+  gate();
  }
  public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("photo",photoRide);b.putString("export",exportRide);}
- public void onNewIntent(Intent i){super.onNewIntent(i);ride();}
+ public void onNewIntent(Intent i){super.onNewIntent(i);if(unlocked)ride();}
  protected void onPause(){foreground=false;timer.removeCallbacks(ticker);if(map!=null)map.onPause();super.onPause();}
  protected void onResume(){super.onResume();foreground=true;if(map!=null)map.onResume();if("Meu pedal".equals(currentPage)){timer.removeCallbacks(ticker);timer.post(ticker);}Updates.check(this,false);}
  protected void onDestroy(){timer.removeCallbacksAndMessages(null);if(map!=null)map.onDetach();super.onDestroy();}
- public void onBackPressed(){if("Visão geral".equals(currentPage))super.onBackPressed();else home();}
+ public void onBackPressed(){if(!unlocked){if(!busy)super.onBackPressed();return;}if("Visão geral".equals(currentPage))super.onBackPressed();else home();}
  JSONArray rides(){try{return new JSONArray(prefs.getString("rides","[]"));}catch(Exception e){return new JSONArray();}}
  final ZoneId zone=ZoneId.of("America/Sao_Paulo");
  class Challenge {
@@ -90,11 +91,10 @@ public class MainActivity extends Activity {
     if(!day.isBefore(monday)){week+=distance;if(distance>=5000)weekDays++;}
    }
   }
-  int discount(){return PedalMath.discount(m,days);}
+  int discount(){return PedalMath.discount(m);}
   String next(){
-   int i=discount()/5;if(i==3)return "Ouro conquistado • desconto máximo de R$ 15";
-   double km=Math.max(0,PedalMath.KM[i]-m/1000.);int d=Math.max(0,PedalMath.DAYS[i]-days);
-   return PedalMath.LEVEL[i]+"   •   Faltam "+(km>0?fmt("%.2f km",Math.ceil(km*100)/100):"")+(km>0&&d>0?" e ":"")+(d>0?d+(d==1?" dia ativo":" dias ativos"):"");
+   int i=discount()/5;if(i==5)return "Diamante • R$ 25 de desconto • mensalidade estimada de R$ 5";
+   return PedalMath.LEVEL[i]+"   •   Faltam "+fmt("%.2f km",Math.ceil((PedalMath.KM[i]*1000L-m)/10.)/100.);
   }
  }
  void challengeCard(Challenge q){
@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
   text(hero,"DISTÂNCIA DO MÊS",12,lime);text(hero,fmt("%.2f km",meters/1000.),37,white);
   text(hero,q.days+" dias ativos   •   R$ "+q.discount()+" de desconto estimado",15,lime);
   text(hero,q.next(),15,white);
-  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(lime));bar.setProgress(PedalMath.progress(meters,q.days,Math.min(2,q.discount()/5)));hero.addView(bar,-1,dp(20));
+  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(lime));bar.setProgress(PedalMath.progress(meters,4));hero.addView(bar,-1,dp(20));
   btn(hero,TripService.live?"Acompanhar pedal  →":draft()?"Revisar pedal pausado":"Começar a pedalar  →",lime,this::ride);
   challengeCard(q);text(body,"Meus percursos",20,dark);
   JSONArray a=rides();if(a.length()==0)info("Inicie o GPS ao ar livre. Seu primeiro mapa e as fotos aparecerão aqui.");
@@ -143,9 +143,9 @@ public class MainActivity extends Activity {
   button(prefs.getBoolean("tiles",true)?"Usar só o traçado offline":"Ativar mapa de ruas",()->{prefs.edit().putBoolean("tiles",!prefs.getBoolean("tiles",true)).apply();settings();});
   text(body,"Privacidade",20,dark);info("O GPS só começa com sua autorização. O percurso fica no aparelho. O mapa de ruas consulta o OpenStreetMap para a região visível. Suas fotos continuam na galeria. Compartilhe apenas o que quiser tornar visível. Exportar GPX revela locais e horários.");
   button("Créditos do OpenStreetMap",()->web("https://www.openstreetmap.org/copyright"));
-  if(!Account.token().isEmpty())button("Sair da conta",()->{Account.clear();settings();});
+  info("Conta • "+signedEmail);button("Sair da conta",this::logout);
  }
- void start(){
+ void start(){if(!unlocked)return;
   if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
    requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},51);return;
   }
@@ -261,7 +261,7 @@ public class MainActivity extends Activity {
   startActivity(Intent.createChooser(i,"Compartilhar pedal"));
  }
  protected void onActivityResult(int req,int result,Intent data){
-  super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null||data.getData()==null)return;
+  super.onActivityResult(req,result,data);if(!unlocked||result!=RESULT_OK||data==null||data.getData()==null)return;
   Uri u=data.getData();
   if(req==92){
    try{
@@ -283,37 +283,95 @@ public class MainActivity extends Activity {
  interface Job{JSONObject run()throws Exception;}
  void request(Job job,java.util.function.Consumer<JSONObject> done){
   if(busy)return;busy=true;toast("Consultando conta…");
-  new Thread(()->{try{JSONObject response=job.run();runOnUiThread(()->{busy=false;if(!isDestroyed())done.accept(response);});}
-   catch(Exception e){runOnUiThread(()->{busy=false;String msg=e.getMessage();toast(msg==null||msg.length()>140?"Serviço do clube indisponível. Nenhuma cobrança confirmada.":msg);});}}).start();
+  new Thread(()->{try{JSONObject response=job.run();runOnUiThread(()->{busy=false;if(!isDestroyed()&&!isFinishing())done.accept(response);});}
+   catch(Exception e){runOnUiThread(()->{busy=false;if(isDestroyed()||isFinishing())return;if(Account.token().isEmpty()&&("Validando acesso".equals(currentPage)||unlocked)){unlocked=false;login(false);}String msg=e.getMessage();toast(msg==null||msg.length()>140?"Serviço do clube indisponível. Nenhuma cobrança confirmada.":msg);});}}).start();
  }
  EditText input(String hint,int type){EditText t=new EditText(this);t.setHint(hint);t.setSingleLine();t.setInputType(type);t.setTextColor(dark);body.addView(t,-1,dp(54));return t;}
+ boolean unlocked;
+ String signedEmail="";
+ void gate(){
+  unlocked=false;
+  if(Account.token().isEmpty()){login(true);return;}
+  page("Validando acesso",-1);info("Confirmando sua conta. Se estiver sem conexão, tente novamente quando a rede voltar.");
+  button("Tentar novamente",this::gate);button("Usar outra conta",this::logout);
+  request(Account::refresh,r->{
+   if(!r.optBoolean("verified")){verify();return;}
+   signedEmail=r.optString("email","").trim().toLowerCase(Locale.ROOT);
+   if(signedEmail.isEmpty()){logout();return;}
+   SharedPreferences owners=getSharedPreferences("pedal_owners",0);
+   String key=UUID.nameUUIDFromBytes(signedEmail.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+   String first=owners.getString("original",null);
+   if(first==null&&(getSharedPreferences("pedalBrasil",0).contains("rides")||getSharedPreferences("pedal_track",0).getBoolean("draft",false))){
+    new AlertDialog.Builder(this).setTitle("Histórico anterior").setMessage("Os pedais locais deste aparelho são seus? Vincular o histórico a "+signedEmail+"?").setCancelable(false)
+     .setPositiveButton("Vincular",(d,w)->{owners.edit().putString("original",key).apply();unlock("");})
+     .setNegativeButton("Começar vazio",(d,w)->unlock("_"+key)).show();return;
+   }
+   unlock(key.equals(first)?"":"_"+key);
+  });
+ }
+ void unlock(String scope){
+  TripService.scope=scope;prefs=getSharedPreferences("pedalBrasil"+scope,0);
+  unlocked=true;
+  if(TripService.live||"trip.open".equals(getIntent().getAction()))ride();else home();Updates.check(this,false);
+ }
+ void logout(){
+  if(busy)return;
+  if(TripService.live){toast("Pause o GPS antes de sair da conta.");return;}
+  String old=Account.token();Account.clear();signedEmail="";photoRide="";exportRide="";selected="";
+  unlocked=false;TripService.scope=null;login(false);
+  if(!old.isEmpty())new Thread(()->{try{Account.revoke(old);}catch(Exception ignored){}}).start();
+ }
+ void recover(){
+  page("Recuperar senha",-1);EditText email=input("E-mail da conta",33);
+  button("Enviar código",()->{String address=email.getText().toString().trim();request(()->Account.call("/recover",Account.data("email",address)),r->toast("Se houver uma conta, confira o e-mail e a pasta de spam."));});
+  info("Cole o código de recuperação do e-mail. Ele vale por 30 minutos.");
+  EditText code=input("Código de recuperação",145),pw=input("Nova senha • mínimo de 8 caracteres",129);
+  button("Salvar senha",()->{String value=code.getText().toString().trim(),pass=pw.getText().toString();
+   request(()->Account.call("/reset",Account.data("code",value,"password",pass)),r->{toast("Senha alterada. Entre com a nova senha.");login(false);});
+  });
+  button("Voltar ao login",()->login(false));
+ }
  void login(boolean create){
-  page(create?"Criar conta":"Entrar no clube",3);
+  page(create?"Crie sua conta":"Entrar no Pedal Brasil",-1);
+  if(create){
+   LinearLayout intro=box(body,dark,16);
+   text(intro,"Pedale mais. Pague menos.",21,lime);
+   text(intro,"A cada 100 km no mês, R$ 5 de desconto. Aos 500 km, a próxima mensalidade pode cair de R$ 30 para R$ 5.",15,white);
+   info("Cadastro obrigatório. Confirme seu e-mail para liberar o aplicativo. Criar conta não gera cobrança.");
+  }
   EditText name=create?input("Nome",1):null,email=input("E-mail",33),password=input("Senha • mínimo de 8 caracteres",129);
   CheckBox terms=new CheckBox(this);
   if(create){terms.setText("Li e aceito os termos");body.addView(terms);button("Ler termos",()->web(Account.BASE+"/terms"));}
-  button(create?"Cadastrar":"Entrar",()->{
+  button(create?"Cadastrar e receber código":"Entrar",()->{
+   String em=email.getText().toString().trim(),pw=password.getText().toString(),nm=create?name.getText().toString().trim():"";
+   if(create&&nm.isEmpty()){name.setError("Informe seu nome");return;}
+   if(!android.util.Patterns.EMAIL_ADDRESS.matcher(em).matches()){email.setError("Confira o e-mail");return;}
+   if(pw.isEmpty()||(create&&pw.length()<8)){password.setError("Confira sua senha");return;}
    if(create&&!terms.isChecked()){toast("Leia os termos antes de continuar.");return;}
-   String em=email.getText().toString().trim(),pw=password.getText().toString(),nm=create?name.getText().toString():"";
    request(()->{JSONObject b=Account.data("email",em,"password",pw);if(create)b.put("name",nm).put("terms",true);
-    JSONObject r=Account.call(create?"/register":"/login",b);Account.acceptToken(r);return r;},r->{if(create)verify();else club();});
+    JSONObject r=Account.call(create?"/register":"/login",b);Account.acceptToken(r);return r;},r->{if(create||!r.optBoolean("verified"))verify();else gate();});
   });
+  button(create?"Já tenho conta • Entrar":"Criar conta",()->{if(!busy)login(!create);});
+  if(!create)button("Esqueci a senha",this::recover);
+  button("Verificar atualizações",()->Updates.check(this,true));
  }
  void verify(){
-  page("Confirmar e-mail",3);EditText code=input("Código recebido",2);
-  button("Confirmar",()->{String value=code.getText().toString();request(()->Account.call("/verify",Account.data("code",value)),r->club());});
+  page("Confirme seu e-mail",-1);info("Digite os quatro números enviados ao seu e-mail. O código vale 10 minutos. Confira também o spam.");
+  EditText code=input("Código de 4 dígitos",2);
+  button("Confirmar e entrar",()->{String value=code.getText().toString().trim();if(!value.matches("[0-9]{4}")){code.setError("Digite os 4 números");return;}request(()->Account.call("/verify",Account.data("code",value)),r->gate());});
   button("Reenviar código",()->request(()->Account.call("/resend-verification",new JSONObject()),r->toast("Confira seu e-mail")));
+  button("Trocar conta",this::logout);
  }
  void plan(){
   page("Clube Pedal Brasil",3);Challenge q=new Challenge();long m=q.m;int off=q.discount();
   LinearLayout c=box(body,dark,18);text(c,"PLANO MENSAL   •   R$ 30,00",14,lime);text(c,fmt("R$ %d,00",30-off),34,white);
   text(c,fmt("Estimativa após R$ %d de desconto",off),15,lime);
   text(c,q.next(),15,white);
-  info("Some distância e dias ativos no mês de Brasília. Vários pedais no mesmo dia somam quilômetros, mas contam como um único dia a partir de 5 km. Vale somente o maior nível atingido.");
-  for(int i=0;i<3;i++){
+  info("R$ 5 de desconto por 100 km completos no mês de Brasília. Ao atingir 500 km, o desconto máximo é de R$ 25. Não há mínimo de dias para o desconto.");
+  for(int i=0;i<5;i++){
    LinearLayout level=box(body,white,14);
    text(level,(off>i*5?"✓  ":"")+PedalMath.LEVEL[i]+"    •    R$ "+(25-5*i)+",00",19,dark);
-   text(level,PedalMath.KM[i]+" km + "+PedalMath.DAYS[i]+" dias ativos   •   "+PedalMath.progress(m,q.days,i)+"%",15,green);
+   text(level,PedalMath.KM[i]+" km   •   "+PedalMath.progress(m,i)+"%",15,green);
   }
   info("Para solicitar, abra Consultar assinatura e envie os km para validação antes do fim do mês e pelo menos uma hora antes da renovação. Sem acúmulo. O valor estimado não é garantia de crédito.");
   challengeCard(q);
