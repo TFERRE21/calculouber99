@@ -45,12 +45,16 @@ public final class TripService extends Service implements LocationListener {
    NotificationManager nm=getSystemService(NotificationManager.class);
    nm.createNotificationChannel(new NotificationChannel("trip_v1","Percurso em andamento",NotificationManager.IMPORTANCE_LOW));
    base=data(this).getLong("ms",0);metres=data(this).getFloat("meters",0);last=null;lastFix=0;signal="Buscando satélites";started=SystemClock.elapsedRealtime();
-   startForeground(NOTIFY,status());live=true;
+   if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFY,status(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+   else startLegacy();live=true;
    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0,this);
    pulse.run();
   }catch(RuntimeException e){pause();android.widget.Toast.makeText(this,"Confira o GPS e a permissão de localização precisa.",android.widget.Toast.LENGTH_LONG).show();}
   return START_NOT_STICKY;
  }
+ // Android 9 has no service-type argument. The merged manifest is verified in CI.
+ @android.annotation.SuppressLint("ForegroundServiceType")
+ private void startLegacy(){startForeground(NOTIFY,status());}
  void finishTracking(){
   if(live)persist();live=false;last=null;h.removeCallbacks(pulse);
   if(manager!=null)manager.removeUpdates(this);stopForeground(STOP_FOREGROUND_REMOVE);
