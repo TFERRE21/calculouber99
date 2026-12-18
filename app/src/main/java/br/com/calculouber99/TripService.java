@@ -36,6 +36,8 @@ public final class TripService extends Service implements LocationListener {
   if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){pause();return;}
   persist();getSystemService(NotificationManager.class).notify(NOTIFY,status());h.postDelayed(this,5000);
  }};
+ // Lint 8.7 fails to resolve this service across flavors. CI checks both packaged manifests.
+ @android.annotation.SuppressLint("ForegroundServiceType")
  public int onStartCommand(Intent i,int flags,int n){
   if(i==null||"pause".equals(i.getAction())){pause();return START_NOT_STICKY;}
   if(live)return START_NOT_STICKY;

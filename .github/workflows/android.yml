@@ -41,6 +41,14 @@ jobs:
           java -ea -cp "$RUNNER_TEMP/parser" br.com.calculouber99.TripTest
       - name: Build and validate debug (internal testing only)
         run: gradle :app:assembleManualDebug :app:lintManualDebug :app:assembleAutoDebug :app:lintAutoDebug --stacktrace
+      - name: Conferir serviço de localização nos dois APKs
+        run: |
+          for variant in manual auto; do
+            apk="app/build/outputs/apk/$variant/debug/app-$variant-debug.apk"
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/$variant.txt"
+            grep -E 'foregroundServiceType.*0x0*8([[:space:]]|$)' "$RUNNER_TEMP/$variant.txt"
+            grep -F 'android.permission.FOREGROUND_SERVICE_LOCATION' "$RUNNER_TEMP/$variant.txt"
+          done
       - name: Relatório Android
         if: failure()
         run: grep -h 'Error:' app/build/reports/lint-results*.txt || true
