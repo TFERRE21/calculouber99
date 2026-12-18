@@ -66,62 +66,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RotaBR.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree RotaBR.apk AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
           grep -F 'br.com.calculouber99.TripService' "$RUNNER_TEMP/manifest.txt"
-          grep -E 'foregroundServiceType.*0x8 'BIND_ACCESSIBILITY_SERVICE|SYSTEM_ALERT_WINDOW|READ_SMS|RECEIVE_SMS|BIND_NOTIFICATION_LISTENER_SERVICE' "$RUNNER_TEMP/manifest.txt"; then
-            echo "Unexpected sensitive permission"; exit 1
-          fi
-          sha256sum RotaBR.apk > SHA256SUMS.txt
-          cp app/build/outputs/bundle/autoRelease/app-auto-release.aab RotaBR-Auto-Review.aab
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
-        with:
-          name: RotaBR-Release
-          path: |
-            RotaBR.apk
-            SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
-        with:
-          name: RotaBR-Auto-Review
-          path: RotaBR-Auto-Review.aab
-      - name: Publish signed preview APK
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
-          test -n "$VERSION"
-          gh release create "preview-v${VERSION}-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR ${VERSION} - Preview ${GITHUB_RUN_NUMBER}" --notes "Edicao MANUAL para testes. Nao analisa automaticamente ofertas. Nao comercializar."
-      - name: Publish preview update index
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging RotaBR.apk)
-          badging=$(printf '%s\n' "$badging" | sed -n '1p')
-          export APP_CODE=$(printf '%s' "$badging" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
-          export APP_VERSION=$(printf '%s' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
-          export APK_TAG="preview-v${APP_VERSION}-build-${GITHUB_RUN_NUMBER}"
-          gh release view "$APK_TAG" --json assets --jq '.assets[].name' | grep -Fx 'RotaBR.apk'
-          python3 - <<'PY'
-          import hashlib,json,os
-          from pathlib import Path
-          Path("update.json").write_text(json.dumps({"package":"br.com.calculouber99","channel":"manual-preview","versionName":os.environ["APP_VERSION"],"versionCode":int(os.environ["APP_CODE"]),"url":"https://github.com/TFERRE21/calculouber99/releases/download/"+os.environ["APK_TAG"]+"/RotaBR.apk","sha256":hashlib.sha256(Path("RotaBR.apk").read_bytes()).hexdigest()}),encoding="utf-8")
-          PY
-          curl -fsSL --retry 4 --retry-all-errors "https://github.com/TFERRE21/calculouber99/releases/download/$APK_TAG/RotaBR.apk" -o "$RUNNER_TEMP/test.apk"
-          cmp RotaBR.apk "$RUNNER_TEMP/test.apk"
-          echo "APK_TAG=$APK_TAG"
-          if gh release view rotabr-preview-channel >/dev/null 2>&1; then
-            gh release upload rotabr-preview-channel update.json --clobber
-          else
-            gh release create rotabr-preview-channel update.json --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR — canal de atualizações de avaliação" --notes "Índice de versões do APK manual. Não é um APK nem um canal Google Play."
-          fi
-      - name: Publish production APK
-        if: github.ref == 'refs/heads/main' && vars.ROTABR_PUBLIC_RELEASE_APPROVED == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "android-v3.0-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."
- "$RUNNER_TEMP/manifest.txt"
+          grep -E 'foregroundServiceType.*0x0*8([[:space:]]|$)' "$RUNNER_TEMP/manifest.txt"
           if grep -E 'BIND_ACCESSIBILITY_SERVICE|SYSTEM_ALERT_WINDOW|READ_SMS|RECEIVE_SMS|BIND_NOTIFICATION_LISTENER_SERVICE' "$RUNNER_TEMP/manifest.txt"; then
             echo "Unexpected sensitive permission"; exit 1
           fi
