@@ -35,7 +35,7 @@ jobs:
           python3 -m py_compile server/app.py
           python3 -m venv "$RUNNER_TEMP/py"
           "$RUNNER_TEMP/py/bin/pip" install -q -r server/requirements.txt
-          "$RUNNER_TEMP/py/bin/python" -m unittest server.test_pedal server.test_access
+          "$RUNNER_TEMP/py/bin/python" -m unittest server.test_pedal server.test_access server.test_social
           mkdir -p "$RUNNER_TEMP/test"
           javac -d "$RUNNER_TEMP/test" app/src/pedal/java/br/com/calculouber99/PedalMath.java tests/PedalTest.java
           java -ea -cp "$RUNNER_TEMP/test" br.com.calculouber99.PedalTest
@@ -100,7 +100,7 @@ jobs:
           VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
           test -n "$VERSION"
           cp RotaBR.apk PedalBrasil.apk
-          gh release create "preview-v${VERSION}-build-${GITHUB_RUN_NUMBER}" RotaBR.apk PedalBrasil.apk SHA256SUMS.txt --prerelease --latest=false --target "$GITHUB_SHA" --title "Pedal Brasil ${VERSION} - Preview ${GITHUB_RUN_NUMBER}" --notes "Cadastro obrigatório com e-mail verificado. R$ 5 a cada 100 km mensais, máximo de R$ 25 aos 500 km. Prévia do clube."
+          gh release create "preview-v${VERSION}-build-${GITHUB_RUN_NUMBER}" RotaBR.apk PedalBrasil.apk SHA256SUMS.txt --prerelease --latest=false --target "$GITHUB_SHA" --title "Pedal Brasil ${VERSION} - Preview ${GITHUB_RUN_NUMBER}" --notes "Cadastro obrigatório com e-mail verificado. R$ 5 a cada 100 km mensais, máximo de R$ 25 aos 500 km. Equipes, chats, fotos do ciclista e da bicicleta e rankings mensais."
       - name: Publish preview update index
         if: github.ref == 'refs/heads/main'
         env:

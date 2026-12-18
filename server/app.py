@@ -362,3 +362,6 @@ def pedal_reward():
             c.execute("INSERT OR REPLACE INTO pedal_rewards VALUES(?,?,?,?,?)",(uid,month,amount,s.id,renewal))
             return jsonify(discount=amount)
     except stripe.StripeError:return jsonify(error="O desconto não foi confirmado. Consulte sua conta."),503
+
+from server.community import attach as attach_community
+attach_community(app,db,user,limiter)

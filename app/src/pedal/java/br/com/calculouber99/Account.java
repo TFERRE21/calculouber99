@@ -40,15 +40,17 @@ final class Account {
  static String token(){return token;}
  static void invalidate(){validUntil=0;}
  static synchronized void clear(){validUntil=0;token="";profile=new JSONObject();if(storage!=null)storage.edit().remove("ciphertext").commit();}
- static JSONObject call(String path,JSONObject data)throws Exception{
+ static JSONObject call(String path,JSONObject data)throws Exception{return call(path,data,token);}
+ static JSONObject call(String path,JSONObject data,String requestToken)throws Exception{
+  if(!requestToken.equals(token))throw new IOException("Sessão alterada");
   HttpURLConnection c=(HttpURLConnection)new URL(BASE+path).openConnection();
   c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setRequestProperty("Accept","application/json");
-  String requestToken=token;if(!requestToken.isEmpty())c.setRequestProperty("Authorization","Bearer "+requestToken);
+  if(!requestToken.isEmpty())c.setRequestProperty("Authorization","Bearer "+requestToken);
   try{
    if(data!=null){c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");try(OutputStream out=c.getOutputStream()){out.write(data.toString().getBytes(StandardCharsets.UTF_8));}}
    int status=c.getResponseCode();if(status==401&&path.equals("/me")){synchronized(Account.class){if(token.equals(requestToken))clear();}}
    InputStream stream=status>=200&&status<300?c.getInputStream():c.getErrorStream();if(stream==null)throw new IOException("Servidor indisponível");
-   ByteArrayOutputStream b=new ByteArrayOutputStream();try(InputStream in=stream){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(b.size()+n>65536)throw new IOException("Resposta inválida");b.write(buf,0,n);}}
+   ByteArrayOutputStream b=new ByteArrayOutputStream();try(InputStream in=stream){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){if(b.size()+n>524288)throw new IOException("Resposta inválida");b.write(buf,0,n);}}
    JSONObject o=new JSONObject(b.toString("UTF-8"));if(status<200||status>=300)throw new IOException(o.optString("error","Não foi possível concluir. HTTP "+status));return o;
   }finally{c.disconnect();}
  }
