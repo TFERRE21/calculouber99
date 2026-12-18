@@ -48,7 +48,7 @@ public final class TripService extends Service implements LocationListener {
    startForeground(NOTIFY,status());live=true;
    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000,0,this);
    pulse.run();
-  }catch(RuntimeException e){pause();android.widget.Toast.makeText(this,"Confira o GPS e a permissão de localização precisa.",1).show();}
+  }catch(RuntimeException e){pause();android.widget.Toast.makeText(this,"Confira o GPS e a permissão de localização precisa.",android.widget.Toast.LENGTH_LONG).show();}
   return START_NOT_STICKY;
  }
  void finishTracking(){

@@ -45,25 +45,25 @@ void startTrip(){
  if(!getSystemService(android.location.LocationManager.class).isProviderEnabled("gps")){
   startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));return;
  }
- if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0&&!Calc.prefs(this).getBoolean("askedTrip",false)){
+ if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED&&!Calc.prefs(this).getBoolean("askedTrip",false)){
   Calc.prefs(this).edit().putBoolean("askedTrip",true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},702);return;
  }
- try{startForegroundService(new Intent(this,TripService.class));}catch(RuntimeException e){Toast.makeText(this,"Não foi possível iniciar o GPS. Confira as permissões.",1).show();}
+ try{startForegroundService(new Intent(this,TripService.class));}catch(RuntimeException e){Toast.makeText(this,"Não foi possível iniciar o GPS. Confira as permissões.",android.widget.Toast.LENGTH_LONG).show();}
 }
 public void onRequestPermissionsResult(int code,String[] p,int[] grant){
  super.onRequestPermissionsResult(code,p,grant);
  if((code==701||code==702)&&"Painel GPS".equals(currentPage)){
-  if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==0)startTrip();
+  if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)startTrip();
   else new AlertDialog.Builder(this).setMessage("O GPS precisa de localização precisa. A calculadora manual continua disponível.").setPositiveButton("Permissões",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())))).setNegativeButton("Fechar",null).show();
  }
 }
 void directions(){
  EditText dest=new EditText(this);dest.setHint("Endereço, cidade ou ponto de referência");dest.setSingleLine();
  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Destino").setView(dest).setPositiveButton("Google Maps",null).setNeutralButton("Waze",null).setNegativeButton("Voltar",null).show();
- for(int key:new int[]{-1,-3})dialog.getButton(key).setOnClickListener(v->{
+ for(int key:new int[]{DialogInterface.BUTTON_POSITIVE,DialogInterface.BUTTON_NEUTRAL})dialog.getButton(key).setOnClickListener(v->{
   String q=android.net.Uri.encode(dest.getText().toString().trim());if(q.isEmpty()){dest.setError("Informe o destino");return;}
   String url=key==-1?"https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination="+q:"https://waze.com/ul?navigate=yes&q="+q;
-  try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)));dialog.dismiss();}catch(Exception e){Toast.makeText(this,"Instale um navegador ou aplicativo de mapas.",1).show();}
+  try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)));dialog.dismiss();}catch(Exception e){Toast.makeText(this,"Instale um navegador ou aplicativo de mapas.",android.widget.Toast.LENGTH_LONG).show();}
  });
 }
 void review(){
@@ -82,7 +82,7 @@ void review(){
    new AlertDialog.Builder(this).setTitle("Resumo da corrida").setMessage(info).setPositiveButton("Salvar",(d,w)->{
     if(!TripService.live&&TripService.data(this).getBoolean("draft",false)&&Calc.saveTrip(this,app.getSelectedItem()+" • GPS",revenue,distance,minutes,extras)){
      TripService.data(this).edit().clear().apply();history();
-    }else Toast.makeText(this,"Falha ao salvar. Medição preservada.",1).show();
+    }else Toast.makeText(this,"Falha ao salvar. Medição preservada.",android.widget.Toast.LENGTH_LONG).show();
    }).setNegativeButton("Editar",null).show();
   }catch(Exception e){summary.setText("Confira o valor, a distância e o tempo.");}
  });

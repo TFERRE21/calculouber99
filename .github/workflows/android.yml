@@ -41,6 +41,9 @@ jobs:
           java -ea -cp "$RUNNER_TEMP/parser" br.com.calculouber99.TripTest
       - name: Build and validate debug (internal testing only)
         run: gradle :app:assembleManualDebug :app:lintManualDebug :app:assembleAutoDebug :app:lintAutoDebug --stacktrace
+      - name: Relatório Android
+        if: failure()
+        run: grep -h 'Error:' app/build/reports/lint-results*.txt || true
       - name: Build signed production APK
         if: github.ref == 'refs/heads/main'
         env:
