@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
  TextView metrics,status;
  ArrayList<Polyline> lines=new ArrayList<>();
  int drawn,kmMark;
- boolean follow;
+ boolean follow; Marker movingPin;
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  String fmt(String f,Object... a){return String.format(new Locale("pt","BR"),f,a);}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
@@ -34,12 +34,12 @@ public class MainActivity extends Activity {
   android.graphics.drawable.GradientDrawable b=new android.graphics.drawable.GradientDrawable();b.setColor(color);b.setCornerRadius(dp(r));return b;
  }
  LinearLayout box(LinearLayout parent,int color,int pad){
-  LinearLayout c=new LinearLayout(this);c.setOrientation(1);c.setPadding(dp(pad),dp(pad),dp(pad),dp(pad));c.setBackground(bg(color,20));
+  LinearLayout c=new LinearLayout(this);c.setOrientation(LinearLayout.VERTICAL);c.setPadding(dp(pad),dp(pad),dp(pad),dp(pad));c.setBackground(bg(color,20));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(10);parent.addView(c,lp);return c;
  }
  TextView text(LinearLayout p,String s,int size,int color){
   TextView t=new TextView(this);t.setText(s);t.setTextColor(color);t.setTextSize(size);t.setPadding(0,dp(4),0,dp(4));
-  if(size>=18)t.setTypeface(Typeface.create("sans-serif-medium",0));p.addView(t,-1,-2);return t;
+  if(size>=18)t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.addView(t,-1,-2);return t;
  }
  void info(String s){text(body,s,14,gray);}
  void btn(LinearLayout p,String s,int color,Runnable action){
@@ -48,13 +48,13 @@ public class MainActivity extends Activity {
  void button(String s,Runnable a){btn(body,s,green,a);}
  void page(String title,int tab){
   currentPage=title;timer.removeCallbacks(ticker);if(map!=null){map.onPause();map.onDetach();map=null;}
-  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff1f5ed);
+  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xfff1f5ed);
   root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
   LinearLayout brand=new LinearLayout(this);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setBackgroundColor(dark);brand.setPadding(dp(14),0,dp(14),0);root.addView(brand,-1,dp(58));
   ImageView icon=new ImageView(this);icon.setImageResource(getApplicationInfo().icon);brand.addView(icon,dp(46),dp(46));
   TextView word=text(brand,"  PEDAL BRASIL",19,white);word.setLetterSpacing(.07f);word.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
   TextView more=text(brand,"Ajustes",15,lime);more.setLayoutParams(new LinearLayout.LayoutParams(-2,-1));more.setGravity(Gravity.CENTER);more.setOnClickListener(v->settings());
-  ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(15),dp(10),dp(15),dp(28));scroll.addView(body);
+  ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(15),dp(10),dp(15),dp(28));scroll.addView(body);
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);nav.setBackgroundColor(white);root.addView(nav,-1,dp(58));
   String[] names={"Início","Pedalar","Histórico","Plano"};Runnable[] actions={this::home,this::ride,this::history,this::plan};
   for(int i=0;i<4;i++){int k=i;TextView b=text(nav,names[i],14,k==tab?dark:gray);b.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));b.setGravity(Gravity.CENTER);if(tab==k){b.setTypeface(Typeface.DEFAULT_BOLD);b.setBackground(bg(lime,16));}b.setOnClickListener(v->actions[k].run());}
@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
  public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("photo",photoRide);b.putString("export",exportRide);}
  public void onNewIntent(Intent i){super.onNewIntent(i);ride();}
  protected void onPause(){foreground=false;timer.removeCallbacks(ticker);if(map!=null)map.onPause();super.onPause();}
- protected void onResume(){super.onResume();foreground=true;if(map!=null)map.onResume();if("Meu pedal".equals(currentPage))timer.post(ticker);Updates.check(this,false);}
+ protected void onResume(){super.onResume();foreground=true;if(map!=null)map.onResume();if("Meu pedal".equals(currentPage)){timer.removeCallbacks(ticker);timer.post(ticker);}Updates.check(this,false);}
  protected void onDestroy(){timer.removeCallbacksAndMessages(null);if(map!=null)map.onDetach();super.onDestroy();}
  public void onBackPressed(){if("Visão geral".equals(currentPage))super.onBackPressed();else home();}
  JSONArray rides(){try{return new JSONArray(prefs.getString("rides","[]"));}catch(Exception e){return new JSONArray();}}
@@ -148,7 +148,7 @@ public class MainActivity extends Activity {
 
  GeoPoint point(double[] row){return new GeoPoint(row[0],row[1]);}
  void showMap(ArrayList<double[]> rows,boolean moving){
-  drawn=kmMark=0;lines.clear();follow=moving;
+  movingPin=null;drawn=kmMark=0;lines.clear();follow=moving;
   map=new MapView(this);map.setTileSource(TileSourceFactory.MAPNIK);map.setMultiTouchControls(true);map.setUseDataConnection(prefs.getBoolean("tiles",true)&&!rows.isEmpty());
   map.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_DOWN){follow=false;v.getParent().requestDisallowInterceptTouchEvent(true);}return false;});
   map.getController().setZoom(16.0);map.getController().setCenter(new GeoPoint(-15.79,-47.88));map.setTilesScaledToDpi(true);
@@ -175,7 +175,7 @@ public class MainActivity extends Activity {
    lines.get(lines.size()-1).addPoint(pt);
    if((int)(row[2]/1000)>kmMark){kmMark=(int)(row[2]/1000);mark(pt,"Km "+kmMark+" • "+TripService.clock((long)row[3]),""+kmMark);}
   }
-  if(follow)map.getController().animateTo(point(rows.get(rows.size()-1)));map.invalidate();
+  if(TripService.live&&rows==TripService.points){if(movingPin==null){movingPin=new Marker(map);movingPin.setTitle("Você está aqui");map.getOverlays().add(movingPin);}movingPin.setPosition(point(rows.get(rows.size()-1)));}if(follow)map.getController().animateTo(point(rows.get(rows.size()-1)));map.invalidate();
  }
  void confirm(String msg,Runnable run){new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("Confirmar",(d,w)->run.run()).setNegativeButton("Cancelar",null).show();}
  void clearDraft(){TripService.track(this,"draft").delete();TripService.data(this).edit().clear().apply();TripService.points.clear();}

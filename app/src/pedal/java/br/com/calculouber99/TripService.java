@@ -48,7 +48,7 @@ public final class TripService extends Service implements LocationListener {
  Runnable pulse=new Runnable(){public void run(){
   if(!live)return;
   if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){pause();return;}
-  persist();getSystemService(NotificationManager.class).notify(NOTIFY,status());h.postDelayed(this,5000);
+  persist();if(Build.VERSION.SDK_INT<33||checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)getSystemService(NotificationManager.class).notify(NOTIFY,status());h.postDelayed(this,5000);
  }};
  // Lint 8.7 fails to resolve this service across flavors. CI checks both packaged manifests.
  @android.annotation.SuppressLint("ForegroundServiceType")
@@ -73,7 +73,7 @@ public final class TripService extends Service implements LocationListener {
  private void startLegacy(){startForeground(NOTIFY,status());}
  void finishTracking(){
   if(live)persist();live=false;last=null;h.removeCallbacks(pulse);
-  if(manager!=null)manager.removeUpdates(this);stopForeground(STOP_FOREGROUND_REMOVE);
+  if(manager!=null)try{manager.removeUpdates(this);}catch(SecurityException ignored){}stopForeground(STOP_FOREGROUND_REMOVE);
  }
  void pause(){finishTracking();stopSelf();}
  public void onDestroy(){finishTracking();super.onDestroy();}
