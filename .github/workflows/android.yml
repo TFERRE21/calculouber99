@@ -32,6 +32,8 @@ jobs:
           gradle-version: '8.9'
       - name: Testar quilometragem, velocidade e desconto
         run: |
+          python3 -m py_compile server/app.py
+          python3 -m unittest server.test_pedal
           mkdir -p "$RUNNER_TEMP/test"
           javac -d "$RUNNER_TEMP/test" app/src/pedal/java/br/com/calculouber99/PedalMath.java tests/PedalTest.java
           java -ea -cp "$RUNNER_TEMP/test" br.com.calculouber99.PedalTest

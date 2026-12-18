@@ -43,7 +43,7 @@ def sync_customer(uid, customer, force=False):
             end=max(i.get("current_period_end",sub.get("current_period_end",0)) for i in valid)
             seen.append((sub["id"],uid,sub["status"],end))
     except stripe.StripeError as e:
-        app.logger.warning("RotaBR sync failed: %s",type(e).__name__)
+        app.logger.warning("Pedal Brasil sync failed: %s",type(e).__name__)
         return False
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -75,9 +75,9 @@ def send_code(c,u,purpose):
     import urllib.request, urllib.error, json, ssl
     key=os.environ.get("RESEND_API_KEY","").strip()
     if not key.startswith("re_"):
-        app.logger.error("RotaBR mail: missing or invalid RESEND_API_KEY format")
+        app.logger.error("Pedal Brasil mail: missing or invalid RESEND_API_KEY format")
         raise MailError("Envio de e-mail não configurado corretamente. Contate o suporte.")
-    sender=os.environ.get("MAIL_FROM","RotaBR <rotabr@oolivo.com.br>").strip()
+    sender=os.environ.get("MAIL_FROM","Pedal Brasil <rotabr@oolivo.com.br>").strip()
     now=int(time.time())
     if purpose=="verificação":
         old=c.execute("SELECT sent FROM verify_challenges WHERE uid=?",(u["id"],)).fetchone()
@@ -85,32 +85,32 @@ def send_code(c,u,purpose):
         token=f"{secrets.randbelow(10000):04d}"
         c.execute("INSERT INTO verify_challenges VALUES(?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET hashed=excluded.hashed,expires=excluded.expires,attempts=0,sent=excluded.sent",(u["id"],generate_password_hash(token),now+600,0,now))
         c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(u["id"],purpose))
-        subject="Seu código RotaBR"
+        subject="Seu código Pedal Brasil"
         message="Seu código de confirmação é "+token+". Válido por 10 minutos. Não compartilhe este código. Se não solicitou, ignore esta mensagem."
     else:
         token=secrets.token_urlsafe(32)
         c.execute("DELETE FROM codes WHERE uid=? AND purpose=?",(u["id"],purpose))
         c.execute("INSERT INTO codes VALUES(?,?,?,?)",(digest(token),u["id"],purpose,now+1800))
-        subject="Recuperação de senha RotaBR"
+        subject="Recuperação de senha Pedal Brasil"
         message="Seu código de recuperação é "+token+". Válido por 30 minutos. Não compartilhe este código."
-    payload={"from":sender,"to":[u["email"]],"subject":subject,"text":message,"html":'<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;color:#17372a"><h2 style="color:#008b43">RotaBR</h2><p>'+subject+'</p><p style="font-size:26px;font-weight:bold;overflow-wrap:anywhere;background:#edf8f0;padding:20px;border-radius:12px">'+token+'</p><p>'+("Válido por 10 minutos." if purpose=="verificação" else "Válido por 30 minutos.")+'</p><p>Não compartilhe este código. Se não solicitou, ignore esta mensagem.</p></div>'}
-    req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","User-Agent":"RotaBR/2.1"},method="POST")
+    payload={"from":sender,"to":[u["email"]],"subject":subject,"text":message,"html":'<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;color:#17372a"><h2 style="color:#008b43">Pedal Brasil</h2><p>'+subject+'</p><p style="font-size:26px;font-weight:bold;overflow-wrap:anywhere;background:#edf8f0;padding:20px;border-radius:12px">'+token+'</p><p>'+("Válido por 10 minutos." if purpose=="verificação" else "Válido por 30 minutos.")+'</p><p>Não compartilhe este código. Se não solicitou, ignore esta mensagem.</p></div>'}
+    req=urllib.request.Request("https://api.resend.com/emails",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","User-Agent":"Pedal Brasil/2.1"},method="POST")
     try:
         with urllib.request.urlopen(req,timeout=15,context=ssl.create_default_context()) as response:
             result=json.loads(response.read())
             if not result.get("id"):raise MailError("Resposta de envio inválida. Tente novamente.")
-        app.logger.info("RotaBR mail: accepted by Resend")
+        app.logger.info("Pedal Brasil mail: accepted by Resend")
     except urllib.error.HTTPError as e:
-        app.logger.error("RotaBR mail: Resend HTTP %s",e.code)
+        app.logger.error("Pedal Brasil mail: Resend HTTP %s",e.code)
         if e.code in (401,403):raise MailError("Envio de e-mail não autorizado pelo provedor. Contate o suporte.") from None
         if e.code==429:raise MailError("Limite de envio atingido. Tente novamente mais tarde.") from None
         raise MailError("Provedor de e-mail recusou o envio. Contate o suporte.") from None
     except (urllib.error.URLError,TimeoutError,OSError) as e:
-        app.logger.error("RotaBR mail: connection failed (%s)",type(e).__name__)
+        app.logger.error("Pedal Brasil mail: connection failed (%s)",type(e).__name__)
         raise MailError("Não foi possível conectar ao serviço de e-mail. Tente novamente.") from None
 
 @app.get("/")
-def index(): return jsonify(service="RotaBR",status="online",health="/health")
+def index(): return jsonify(service="Pedal Brasil",status="online",health="/health")
 @app.get("/health")
 def health(): return jsonify(ok=True)
 @app.get("/readiness")
@@ -130,7 +130,7 @@ def register():
     except sqlite3.IntegrityError:return jsonify(error="Não foi possível cadastrar. Tente entrar ou recuperar a senha."),409
     except MailError as e:return jsonify(error=str(e)),503
     except Exception as e:
-        app.logger.error("RotaBR account operation failed: %s",type(e).__name__)
+        app.logger.error("Pedal Brasil account operation failed: %s",type(e).__name__)
         return jsonify(error="Falha interna ao processar a conta. Contate o suporte."),503
 @app.post("/login")
 @limiter.limit("10 per minute")
@@ -171,7 +171,7 @@ def logout():
     return jsonify(ok=True)
 @app.get("/terms")
 def terms():
-    return "RotaBR — versão de teste. Dados de conta são usados para autenticação e gestão do acesso. Ofertas são analisadas localmente mediante autorização. Não há cobrança automática durante os cinco dias grátis. Política comercial definitiva e canal de exclusão de conta precisam ser publicados antes do lançamento."
+    return "Pedal Brasil — avaliação. GPS e referências às fotos são locais. Mapas online consultam a região no OpenStreetMap. Nome, e-mail e senha são usados para cadastro. A pedido, data, distância e duração são enviadas para validar benefícios. Após confirmação na Stripe, a assinatura de R$ 30 é renovada mensalmente até cancelamento no portal. R$ 5 a cada 100 km do mês, até R$ 15 na próxima renovação após validação, sem acúmulo. Assinaturas antigas continuam separadas."
 @app.post("/resend-verification")
 @limiter.limit("3 per hour")
 def resend_verification():
@@ -234,7 +234,7 @@ def checkout():
         with db() as c:c.execute("UPDATE checkout_attempts SET session_id=? WHERE uid=? AND attempt=?",(checkout.id,uid,attempt))
         return jsonify(url=checkout.url)
     except stripe.StripeError as e:
-        app.logger.warning("RotaBR checkout failed: %s",type(e).__name__)
+        app.logger.warning("Pedal Brasil checkout failed: %s",type(e).__name__)
         return jsonify(error="Não foi possível abrir o pagamento"),502
 
 @app.post("/billing/portal")
@@ -249,7 +249,7 @@ def portal():
     except stripe.StripeError:return jsonify(error="Portal de assinatura indisponível"),503
 
 @app.get("/payment-return")
-def payment_return():return "Retorne ao RotaBR e atualize sua assinatura."
+def payment_return():return "Retorne ao Pedal Brasil e atualize sua assinatura."
 @app.post("/stripe/webhook")
 def webhook():
     try:event=stripe.Webhook.construct_event(request.get_data(),request.headers.get("Stripe-Signature",""),os.environ["STRIPE_WEBHOOK_SECRET"])
@@ -271,3 +271,93 @@ def admin():
     if not secret or not hmac.compare_digest(request.headers.get("Authorization",""),"Bearer "+secret):return "",401
     with db() as c:
         return jsonify(users=c.execute("SELECT count(*) FROM users").fetchone()[0],trial=c.execute("SELECT count(*) FROM users WHERE verified=1 AND trial_end>?",(int(time.time()),)).fetchone()[0],active=c.execute("SELECT count(DISTINCT uid) FROM subscriptions WHERE status='active' AND period_end>?",(int(time.time()),)).fetchone()[0])
+
+# Pedal Brasil: separate product, never reprice or migrate a driver's subscription.
+from datetime import datetime, timezone, timedelta
+from server.pedal_rules import earned, period
+
+with db() as c:
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS pedal_rewards(uid INTEGER, month TEXT, amount INTEGER, sub TEXT, renewal INTEGER, PRIMARY KEY(uid,month));
+    CREATE TABLE IF NOT EXISTS pedal_checkout(uid INTEGER PRIMARY KEY, session_id TEXT, attempt TEXT);
+    """)
+
+def pedal_enabled():
+    return bool(os.getenv("PEDAL_PRICE_ID") and os.getenv("PEDAL_PRICE_ID")!=os.getenv("STRIPE_PRICE_ID") and os.getenv("ENABLE_PEDAL")=="true" and os.getenv("ENABLE_EXTERNAL_BILLING")=="true" and stripe.api_key and persistent_storage_ready())
+
+def pedal_contracts(customer):
+    if not customer:return [],None
+    contracts=[s for s in stripe.Subscription.list(customer=customer,status="all",limit=100).auto_paging_iter() if s["status"] not in ("canceled","incomplete_expired")]
+    valid=next((s for s in contracts if s["status"]=="active" and len(s["items"]["data"])==1 and s["items"]["data"][0]["price"]["id"]==os.getenv("PEDAL_PRICE_ID")),None)
+    return contracts,valid
+
+@app.get("/pedal/status")
+def pedal_status():
+    with db() as c:
+        u=user(c)
+        if not u:return jsonify(error="Entre novamente"),401
+        reward=c.execute("SELECT amount FROM pedal_rewards WHERE uid=? AND month=?",(u["id"],period(time.time()))).fetchone()
+    if not u["verified"] or not pedal_enabled():return jsonify(verified=bool(u["verified"]),enabled=False)
+    try:
+        subs,active=pedal_contracts(u["customer"])
+        return jsonify(verified=True,enabled=True,existing=bool(subs),active=bool(active),customer=bool(u["customer"]),discount=reward[0] if reward else 0)
+    except stripe.StripeError:return jsonify(error="Não foi possível verificar o plano"),503
+
+@app.post("/pedal/checkout")
+@limiter.limit("5 per minute")
+def pedal_checkout():
+    if not pedal_enabled():return jsonify(error="Plano indisponível"),503
+    try:
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            u=user(c)
+            if not u or not u["verified"]:return jsonify(error="Verifique sua conta"),401
+            uid=u["id"]
+            price=stripe.Price.retrieve(os.environ["PEDAL_PRICE_ID"])
+            if not(price.active and price.currency=="brl" and price.unit_amount==3000 and price.recurring and price.recurring.interval=="month" and price.recurring.interval_count==1):
+                return jsonify(error="Plano mensal não configurado"),503
+            customer=u["customer"] or stripe.Customer.create(email=u["email"],metadata={"app":"pedal","uid":str(uid)},idempotency_key="pedal-user-"+str(uid)).id
+            c.execute("UPDATE users SET customer=? WHERE id=?",(customer,uid))
+            if pedal_contracts(customer)[0]:return jsonify(error="Já existe um contrato nesta conta"),409
+            for prior in stripe.checkout.Session.list(customer=customer,status="open",limit=10).auto_paging_iter():
+                if prior.mode=="subscription":
+                    if prior.metadata.get("app")=="pedal" and prior.metadata.get("price")==price.id:return jsonify(url=prior.url)
+                    return jsonify(error="Há outro checkout em aberto. Aguarde sua expiração."),409
+            root=os.environ["PUBLIC_URL"].rstrip("/")
+            meta={"app":"pedal","uid":str(uid),"price":price.id}
+            old=c.execute("SELECT session_id FROM pedal_checkout WHERE uid=?",(uid,)).fetchone()
+            attempt=hashlib.sha256((str(uid)+price.id+(old[0] if old else "first")).encode()).hexdigest()
+            session_obj=stripe.checkout.Session.create(mode="subscription",customer=customer,line_items=[{"price":price.id,"quantity":1}],metadata=meta,subscription_data={"metadata":meta},success_url=root+"/payment-return",cancel_url=root+"/payment-return",idempotency_key="pedal-"+attempt)
+            c.execute("INSERT OR REPLACE INTO pedal_checkout VALUES(?,?,?)",(uid,session_obj.id,attempt))
+            return jsonify(url=session_obj.url)
+    except stripe.StripeError:return jsonify(error="Pagamento indisponível"),503
+
+@app.post("/pedal/reward")
+@limiter.limit("6 per minute")
+def pedal_reward():
+    if not pedal_enabled():return jsonify(error="Plano indisponível"),503
+    now=time.time()
+    month=period(now)
+    try:
+        amount=earned(body()["rides"],now)
+    except (ValueError,TypeError,KeyError,OverflowError,OSError):return jsonify(error="Confira a duração, datas e distâncias"),400
+    try:
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            u=user(c)
+            if not u or not u["verified"]:return jsonify(error="Verifique sua conta"),401
+            uid=u["id"]
+            _,s=pedal_contracts(u["customer"])
+            if not s or s.get("cancel_at_period_end"):return jsonify(error="É preciso ter renovação ativa"),409
+            renewal=s["items"]["data"][0].get("current_period_end") or s.get("current_period_end")
+            if not renewal or renewal<now+3600:return jsonify(error="Renovação em processamento"),409
+            old=c.execute("SELECT * FROM pedal_rewards WHERE uid=? AND month=?",(uid,month)).fetchone()
+            if old and (old["amount"]>=amount or old["renewal"]!=renewal or old["sub"]!=s.id):return jsonify(discount=old["amount"])
+            if not amount:return jsonify(discount=0)
+            if (s.get("discounts") or s.get("discount")) and not old:return jsonify(error="Já existe desconto pendente nesta renovação"),409
+            code="pedal-%s-%s-%s-%s"%(uid,month,renewal,amount)
+            coupon=stripe.Coupon.create(duration="once",currency="brl",amount_off=amount*100,name="Pedal Brasil "+month,max_redemptions=1,idempotency_key=code+"-coupon")
+            stripe.Subscription.modify(s.id,discounts=[{"coupon":coupon.id}],proration_behavior="none",idempotency_key=code+"-apply")
+            c.execute("INSERT OR REPLACE INTO pedal_rewards VALUES(?,?,?,?,?)",(uid,month,amount,s.id,renewal))
+            return jsonify(discount=amount)
+    except stripe.StripeError:return jsonify(error="O desconto não foi confirmado. Consulte sua conta."),503
