@@ -1,4 +1,6 @@
-# RotaBR 3.0
-Prévia Android para motoristas. Configure o veículo, inicie o GPS com o carro parado e pause para revisar os quilômetros e lançar o valor e despesas. O GPS só é iniciado pelo usuário. A notificação permite pausar e o encerramento do aplicativo interrompe a coleta. O histórico local usa distância e tempo agregados, sem gravação de coordenadas. Destinos são encaminhados ao Maps ou Waze quando solicitado. Não opere ao dirigir.
+# Pedal Brasil • versão 4.0
+A edição Android de ciclismo substitui a interface do RotaBR, mantendo o pacote e a chave de assinatura. Dados de motorista permanecem no aparelho, separados e sem interface nesta versão. Não altera assinaturas antigas.
+ 
+Inicie um pedal com GPS preciso, pause antes de salvar, consulte mapa e parciais, vincule fotos da galeria ou exporte GPX. O modo offline mostra o traçado sem exigir mapa de ruas. Os dados de mapa são © OpenStreetMap contributors (https://www.openstreetmap.org/copyright). O serviço de mapas comunitário é de melhor esforço. Para escala comercial contrate um provedor adequado.
 
-Perfil → Verificar atualizações. Use apenas o APK manual assinado. A edição de leitura automática permanece separada para revisão. Conta e assinatura dependem do servidor. As estimativas dependem do sinal e dos custos configurados.
+O GPS é aproximado. Não manuseie o telefone em movimento. No clube, a estimativa mensal é de R$ 30 menos R$ 5 por 100 km, limitada a R$ 15. Pagamento externo depende do servidor configurado. Não publicar o checkout externo como compra digital no Google Play sem adequação ao canal.

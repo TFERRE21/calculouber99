@@ -3,9 +3,13 @@ android {
  namespace 'br.com.calculouber99'
  lint { textReport true; textOutput file("build/reports/lint-results-full.txt") }
  compileSdk 35
- defaultConfig { applicationId 'br.com.calculouber99'; minSdk 28; targetSdk 35; versionCode 20; versionName '3.0' }
+ defaultConfig { applicationId 'br.com.calculouber99'; minSdk 28; targetSdk 35; versionCode 21; versionName '4.0' }
  flavorDimensions 'mode'
- productFlavors { manual { dimension 'mode' }; auto { dimension 'mode' } }
+ productFlavors { manual { dimension 'mode' } }
+ sourceSets {
+  main { java.srcDirs = ['src/pedal/java']; res.srcDirs = ['src/pedal/res'] }
+  manual { java.srcDirs = []; res.srcDirs = [] }
+ }
  signingConfigs {
   release {
    if (System.getenv('ANDROID_KEYSTORE_PATH')) {
@@ -19,3 +23,4 @@ android {
  buildTypes { release { signingConfig signingConfigs.release; debuggable false; minifyEnabled false } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+dependencies { implementation 'org.osmdroid:osmdroid-android:6.1.20' }

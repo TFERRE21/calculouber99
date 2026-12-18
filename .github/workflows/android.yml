@@ -30,20 +30,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Test synthetic offer parser
+      - name: Testar quilometragem, velocidade e desconto
         run: |
-          mkdir -p "$RUNNER_TEMP/parser"
-          javac -d "$RUNNER_TEMP/parser" app/src/main/java/br/com/calculouber99/OfferParser.java tests/OfferParserTest.java
-          java -cp "$RUNNER_TEMP/parser" br.com.calculouber99.OfferParserTest
-      - name: Validar GPS e rentabilidade
-        run: |
-          javac -d "$RUNNER_TEMP/parser" app/src/main/java/br/com/calculouber99/TripMath.java tests/TripTest.java
-          java -ea -cp "$RUNNER_TEMP/parser" br.com.calculouber99.TripTest
+          mkdir -p "$RUNNER_TEMP/test"
+          javac -d "$RUNNER_TEMP/test" app/src/pedal/java/br/com/calculouber99/PedalMath.java tests/PedalTest.java
+          java -ea -cp "$RUNNER_TEMP/test" br.com.calculouber99.PedalTest
       - name: Build and validate debug (internal testing only)
-        run: gradle :app:assembleManualDebug :app:lintManualDebug :app:assembleAutoDebug :app:lintAutoDebug --stacktrace
-      - name: Conferir serviço de localização nos dois APKs
+        run: gradle :app:assembleManualDebug :app:lintManualDebug --stacktrace
+      - name: Conferir serviço de localização no APK
         run: |
-          for variant in manual auto; do
+          for variant in manual; do
             apk="app/build/outputs/apk/$variant/debug/app-$variant-debug.apk"
             "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/$variant.txt"
             grep -E 'foregroundServiceType.*0x0*8([[:space:]]|$)' "$RUNNER_TEMP/$variant.txt"
@@ -69,7 +65,7 @@ jobs:
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/calcula-release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
-          gradle :app:assembleManualRelease :app:bundleAutoRelease
+          gradle :app:assembleManualRelease :app:bundleManualRelease
           cp app/build/outputs/apk/manual/release/app-manual-release.apk RotaBR.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs RotaBR.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree RotaBR.apk AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
@@ -79,19 +75,19 @@ jobs:
             echo "Unexpected sensitive permission"; exit 1
           fi
           sha256sum RotaBR.apk > SHA256SUMS.txt
-          cp app/build/outputs/bundle/autoRelease/app-auto-release.aab RotaBR-Auto-Review.aab
+          cp app/build/outputs/bundle/manualRelease/app-manual-release.aab PedalBrasil-Review.aab
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
-          name: RotaBR-Release
+          name: PedalBrasil-Release
           path: |
             RotaBR.apk
             SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
-          name: RotaBR-Auto-Review
-          path: RotaBR-Auto-Review.aab
+          name: PedalBrasil-Review
+          path: PedalBrasil-Review.aab
       - name: Publish signed preview APK
         if: github.ref == 'refs/heads/main'
         env:
@@ -99,7 +95,8 @@ jobs:
         run: |
           VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
           test -n "$VERSION"
-          gh release create "preview-v${VERSION}-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR ${VERSION} - Preview ${GITHUB_RUN_NUMBER}" --notes "Edicao MANUAL para testes. Nao analisa automaticamente ofertas. Nao comercializar."
+          cp RotaBR.apk PedalBrasil.apk
+          gh release create "preview-v${VERSION}-build-${GITHUB_RUN_NUMBER}" RotaBR.apk PedalBrasil.apk SHA256SUMS.txt --prerelease --latest=false --target "$GITHUB_SHA" --title "Pedal Brasil ${VERSION} - Preview ${GITHUB_RUN_NUMBER}" --notes "Pedal Brasil substitui o painel de motorista. Mapa, GPS, fotos e GPX. Prévia sem cobrança automática."
       - name: Publish preview update index
         if: github.ref == 'refs/heads/main'
         env:
@@ -125,8 +122,3 @@ jobs:
           else
             gh release create rotabr-preview-channel update.json --prerelease --latest=false --target "$GITHUB_SHA" --title "RotaBR — canal de atualizações de avaliação" --notes "Índice de versões do APK manual. Não é um APK nem um canal Google Play."
           fi
-      - name: Publish production APK
-        if: github.ref == 'refs/heads/main' && vars.ROTABR_PUBLIC_RELEASE_APPROVED == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "android-v3.0-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."
