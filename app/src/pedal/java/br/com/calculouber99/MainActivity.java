@@ -73,16 +73,54 @@ public class MainActivity extends Activity {
  protected void onDestroy(){timer.removeCallbacksAndMessages(null);if(map!=null)map.onDetach();super.onDestroy();}
  public void onBackPressed(){if("Visão geral".equals(currentPage))super.onBackPressed();else home();}
  JSONArray rides(){try{return new JSONArray(prefs.getString("rides","[]"));}catch(Exception e){return new JSONArray();}}
- long month(){long m=0;JSONArray a=rides();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(YearMonth.from(Instant.ofEpochMilli(o.optLong("id")).atZone(ZoneId.of("America/Sao_Paulo"))).equals(YearMonth.now(ZoneId.of("America/Sao_Paulo"))))m+=o.optLong("m");}return m;}
+ final ZoneId zone=ZoneId.of("America/Sao_Paulo");
+ class Challenge {
+  long m,week;int days,weekDays;
+  HashMap<LocalDate,Long> totals=new HashMap<>();
+  LocalDate today=LocalDate.now(zone),monday=today.minusDays(today.getDayOfWeek().getValue()-1);
+  Challenge(){
+   JSONArray a=rides();
+   for(int i=0;i<a.length();i++){
+    JSONObject o=a.optJSONObject(i);LocalDate day=Instant.ofEpochMilli(o.optLong("id")).atZone(zone).toLocalDate();
+    if(!day.isAfter(today))totals.merge(day,o.optLong("m"),Long::sum);
+   }
+   for(Map.Entry<LocalDate,Long> e:totals.entrySet()){
+    LocalDate day=e.getKey();long distance=e.getValue();
+    if(YearMonth.from(day).equals(YearMonth.from(today))){m+=distance;if(distance>=5000)days++;}
+    if(!day.isBefore(monday)){week+=distance;if(distance>=5000)weekDays++;}
+   }
+  }
+  int discount(){return PedalMath.discount(m,days);}
+  String next(){
+   int i=discount()/5;if(i==3)return "Ouro conquistado • desconto máximo de R$ 15";
+   double km=Math.max(0,PedalMath.KM[i]-m/1000.);int d=Math.max(0,PedalMath.DAYS[i]-days);
+   return PedalMath.LEVEL[i]+"   •   Faltam "+(km>0?fmt("%.2f km",Math.ceil(km*100)/100):"")+(km>0&&d>0?" e ":"")+(d>0?d+(d==1?" dia ativo":" dias ativos"):"");
+  }
+ }
+ void challengeCard(Challenge q){
+  LinearLayout panel=box(body,white,16);
+  text(panel,q.week>=100000&&q.weekDays>=3?"✓ Semana conquistada":"Desafio semanal",19,dark);
+  text(panel,fmt("%.1f / 100 km    •    %d / 3 dias",q.week/1000.,q.weekDays),16,green);
+  LinearLayout row=new LinearLayout(this);panel.addView(row,-1,dp(38));
+  for(int i=0;i<7;i++){
+   LocalDate day=q.monday.plusDays(i);boolean done=q.totals.getOrDefault(day,0L)>=5000;
+   TextView dot=text(row,new String[]{"S","T","Q","Q","S","S","D"}[i],14,done?white:dark);dot.setGravity(Gravity.CENTER);
+   dot.setBackground(bg(done?green:day.equals(q.today)?lime:0xffeaf2e9,14));
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.setMargins(dp(2),0,dp(2),0);dot.setLayoutParams(lp);
+  }
+  text(panel,"Segunda a domingo • 5 km no dia contam como dia ativo. A meta semanal é uma conquista sem desconto extra.",13,gray);
+  panel.setOnClickListener(v->plan());
+ }
  String date(JSONObject o){return android.text.format.DateFormat.format("dd/MM/yyyy  •  HH:mm",o.optLong("id")).toString();}
  void home(){
   page("Visão geral",0);
-  long meters=month();LinearLayout hero=box(body,dark,19);
+  Challenge q=new Challenge();long meters=q.m;LinearLayout hero=box(body,dark,19);
   text(hero,"DISTÂNCIA DO MÊS",12,lime);text(hero,fmt("%.2f km",meters/1000.),37,white);
-  text(hero,PedalMath.discount(meters)==15?"Desconto máximo atingido":fmt("Faltam %.2f km para mais R$ 5",100-(meters%100000)/1000.),15,white);
-  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(lime));bar.setProgress((int)Math.min(100,meters/3000));hero.addView(bar,-1,dp(20));
+  text(hero,q.days+" dias ativos   •   R$ "+q.discount()+" de desconto estimado",15,lime);
+  text(hero,q.next(),15,white);
+  ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(lime));bar.setProgress(PedalMath.progress(meters,q.days,Math.min(2,q.discount()/5)));hero.addView(bar,-1,dp(20));
   btn(hero,TripService.live?"Acompanhar pedal  →":draft()?"Revisar pedal pausado":"Começar a pedalar  →",lime,this::ride);
-  text(body,"Meus percursos",20,dark);
+  challengeCard(q);text(body,"Meus percursos",20,dark);
   JSONArray a=rides();if(a.length()==0)info("Inicie o GPS ao ar livre. Seu primeiro mapa e as fotos aparecerão aqui.");
   for(int i=a.length()-1;i>=Math.max(0,a.length()-3);i--)card(a.optJSONObject(i));
   button("Planejar destino de bicicleta",this::navigate);
@@ -267,11 +305,18 @@ public class MainActivity extends Activity {
   button("Reenviar código",()->request(()->Account.call("/resend-verification",new JSONObject()),r->toast("Confira seu e-mail")));
  }
  void plan(){
-  page("Clube Pedal Brasil",3);long m=month();int off=PedalMath.discount(m);
+  page("Clube Pedal Brasil",3);Challenge q=new Challenge();long m=q.m;int off=q.discount();
   LinearLayout c=box(body,dark,18);text(c,"PLANO MENSAL   •   R$ 30,00",14,lime);text(c,fmt("R$ %d,00",30-off),34,white);
   text(c,fmt("Estimativa após R$ %d de desconto",off),15,lime);
-  info("A cada 100 km completos no mês, R$ 5 de desconto na próxima renovação. Limite de R$ 15. Válido para assinantes após validação. A distância local é uma estimativa.");
-  for(int i=1;i<=3;i++)text(body,(m>=100000*i?"✓   ":"○   ")+(100*i)+" km    •    R$ "+(30-5*i)+",00 por mês",17,green);
+  text(c,q.next(),15,white);
+  info("Some distância e dias ativos no mês de Brasília. Vários pedais no mesmo dia somam quilômetros, mas contam como um único dia a partir de 5 km. Vale somente o maior nível atingido.");
+  for(int i=0;i<3;i++){
+   LinearLayout level=box(body,white,14);
+   text(level,(off>i*5?"✓  ":"")+PedalMath.LEVEL[i]+"    •    R$ "+(25-5*i)+",00",19,dark);
+   text(level,PedalMath.KM[i]+" km + "+PedalMath.DAYS[i]+" dias ativos   •   "+PedalMath.progress(m,q.days,i)+"%",15,green);
+  }
+  info("Para solicitar, abra Consultar assinatura e envie os km para validação antes do fim do mês e pelo menos uma hora antes da renovação. Sem acúmulo. O valor estimado não é garantia de crédito.");
+  challengeCard(q);
   info("A avaliação do aplicativo está liberada. O plano só é cobrado depois da confirmação no checkout.");
   if(Account.token().isEmpty()){button("Entrar",()->login(false));button("Criar conta",()->login(true));}else button("Consultar assinatura",this::club);
  }

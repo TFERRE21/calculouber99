@@ -115,7 +115,7 @@ def index(): return jsonify(service="Pedal Brasil",status="online",health="/heal
 def health(): return jsonify(ok=True)
 @app.get("/readiness")
 def readiness():
-    return jsonify(api=True,email_configured=bool(os.environ.get("RESEND_API_KEY","").strip().startswith("re_") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_PRICE_ID")),webhook_configured=bool(os.environ.get("STRIPE_WEBHOOK_SECRET")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=persistent_storage_ready())
+    return jsonify(api=True,pedal_enabled=pedal_enabled(),email_configured=bool(os.environ.get("RESEND_API_KEY","").strip().startswith("re_") and os.environ.get("MAIL_FROM")),stripe_configured=bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_PRICE_ID")),webhook_configured=bool(os.environ.get("STRIPE_WEBHOOK_SECRET")),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true",persistent_path=persistent_storage_ready())
 @app.post("/register")
 @limiter.limit("5 per hour")
 def register():
@@ -171,7 +171,7 @@ def logout():
     return jsonify(ok=True)
 @app.get("/terms")
 def terms():
-    return "Pedal Brasil — avaliação. GPS e referências às fotos são locais. Mapas online consultam a região no OpenStreetMap. Nome, e-mail e senha são usados para cadastro. A pedido, data, distância e duração são enviadas para validar benefícios. Após confirmação na Stripe, a assinatura de R$ 30 é renovada mensalmente até cancelamento no portal. R$ 5 a cada 100 km do mês, até R$ 15 na próxima renovação após validação, sem acúmulo. Assinaturas antigas continuam separadas."
+    return "Pedal Brasil — avaliação. GPS e referências às fotos são locais. Mapas online consultam a região no OpenStreetMap. Nome, e-mail e senha são usados para cadastro. A pedido, data, distância e duração são enviadas para validar benefícios. Após confirmação na Stripe, a assinatura de R$ 30 é renovada mensalmente até cancelamento no portal. Benefício mensal por distância e frequência: 100 km em 4 dias ativos dão R$ 5, 250 km em 8 dias dão R$ 10, 400 km em 12 dias dão R$ 15. Dia ativo exige 5 km somados. Vale o maior nível sem acúmulo. Solicite no mês de Brasília, mais de uma hora antes da renovação. Assinaturas antigas continuam separadas."
 @app.post("/resend-verification")
 @limiter.limit("3 per hour")
 def resend_verification():
@@ -282,13 +282,14 @@ with db() as c:
     CREATE TABLE IF NOT EXISTS pedal_checkout(uid INTEGER PRIMARY KEY, session_id TEXT, attempt TEXT);
     """)
 
+PEDAL_PRICE=os.getenv("PEDAL_PRICE_ID","price_1Uo5VDCCSBhBJictXDexsQOd")
 def pedal_enabled():
-    return bool(os.getenv("PEDAL_PRICE_ID") and os.getenv("PEDAL_PRICE_ID")!=os.getenv("STRIPE_PRICE_ID") and os.getenv("ENABLE_PEDAL")=="true" and os.getenv("ENABLE_EXTERNAL_BILLING")=="true" and stripe.api_key and persistent_storage_ready())
+    return bool(PEDAL_PRICE and PEDAL_PRICE!=os.getenv("STRIPE_PRICE_ID") and os.getenv("ENABLE_PEDAL")=="true" and os.getenv("ENABLE_EXTERNAL_BILLING")=="true" and stripe.api_key and persistent_storage_ready())
 
 def pedal_contracts(customer):
     if not customer:return [],None
     contracts=[s for s in stripe.Subscription.list(customer=customer,status="all",limit=100).auto_paging_iter() if s["status"] not in ("canceled","incomplete_expired")]
-    valid=next((s for s in contracts if s["status"]=="active" and len(s["items"]["data"])==1 and s["items"]["data"][0]["price"]["id"]==os.getenv("PEDAL_PRICE_ID")),None)
+    valid=next((s for s in contracts if s["status"]=="active" and len(s["items"]["data"])==1 and s["items"]["data"][0]["price"]["id"]==PEDAL_PRICE),None)
     return contracts,valid
 
 @app.get("/pedal/status")
@@ -313,7 +314,7 @@ def pedal_checkout():
             u=user(c)
             if not u or not u["verified"]:return jsonify(error="Verifique sua conta"),401
             uid=u["id"]
-            price=stripe.Price.retrieve(os.environ["PEDAL_PRICE_ID"])
+            price=stripe.Price.retrieve(PEDAL_PRICE)
             if not(price.active and price.currency=="brl" and price.unit_amount==3000 and price.recurring and price.recurring.interval=="month" and price.recurring.interval_count==1):
                 return jsonify(error="Plano mensal não configurado"),503
             customer=u["customer"] or stripe.Customer.create(email=u["email"],metadata={"app":"pedal","uid":str(uid)},idempotency_key="pedal-user-"+str(uid)).id
