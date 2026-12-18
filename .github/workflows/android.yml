@@ -35,6 +35,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/parser"
           javac -d "$RUNNER_TEMP/parser" app/src/main/java/br/com/calculouber99/OfferParser.java tests/OfferParserTest.java
           java -cp "$RUNNER_TEMP/parser" br.com.calculouber99.OfferParserTest
+      - name: Validar GPS e rentabilidade
+        run: |
+          javac -d "$RUNNER_TEMP/parser" app/src/main/java/br/com/calculouber99/TripMath.java tests/TripTest.java
+          java -ea -cp "$RUNNER_TEMP/parser" br.com.calculouber99.TripTest
       - name: Build and validate debug (internal testing only)
         run: gradle :app:assembleManualDebug :app:lintManualDebug :app:assembleAutoDebug :app:lintAutoDebug --stacktrace
       - name: Build signed production APK
@@ -100,6 +104,9 @@ jobs:
           from pathlib import Path
           Path("update.json").write_text(json.dumps({"package":"br.com.calculouber99","channel":"manual-preview","versionName":os.environ["APP_VERSION"],"versionCode":int(os.environ["APP_CODE"]),"url":"https://github.com/TFERRE21/calculouber99/releases/download/"+os.environ["APK_TAG"]+"/RotaBR.apk","sha256":hashlib.sha256(Path("RotaBR.apk").read_bytes()).hexdigest()}),encoding="utf-8")
           PY
+          curl -fsSL --retry 4 --retry-all-errors "https://github.com/TFERRE21/calculouber99/releases/download/$APK_TAG/RotaBR.apk" -o "$RUNNER_TEMP/test.apk"
+          cmp RotaBR.apk "$RUNNER_TEMP/test.apk"
+          echo "APK_TAG=$APK_TAG"
           if gh release view rotabr-preview-channel >/dev/null 2>&1; then
             gh release upload rotabr-preview-channel update.json --clobber
           else
@@ -109,4 +116,4 @@ jobs:
         if: github.ref == 'refs/heads/main' && vars.ROTABR_PUBLIC_RELEASE_APPROVED == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "android-v2.7-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."
+        run: gh release create "android-v3.0-build-${GITHUB_RUN_NUMBER}" RotaBR.apk SHA256SUMS.txt --target "$GITHUB_SHA" --title "RotaBR - Release ${GITHUB_RUN_NUMBER}" --notes "APK manual assinado; edição automática destinada à revisão oficial. Assinatura Premium ainda em integração."

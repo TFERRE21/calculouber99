@@ -18,7 +18,7 @@ final class Updates {
  static long versionCode(MainActivity a)throws Exception{return a.getPackageManager().getPackageInfo(a.getPackageName(),0).getLongVersionCode();}
  static boolean trusted(URL u){String h=u.getHost();return "https".equals(u.getProtocol())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&("github.com".equalsIgnoreCase(h)||"release-assets.githubusercontent.com".equalsIgnoreCase(h)||"objects.githubusercontent.com".equalsIgnoreCase(h)||"github-releases.githubusercontent.com".equalsIgnoreCase(h));}
  static JSONObject fetch()throws Exception{
-  URL u=new URL(INDEX);
+  URL u=new URL(INDEX+"?v="+System.currentTimeMillis());
   for(int i=0;i<5;i++){
    if(!trusted(u))throw new IOException("Origem de atualização inválida");
    HttpURLConnection c=(HttpURLConnection)u.openConnection();
@@ -39,7 +39,7 @@ final class Updates {
   if(running){if(manual)Toast.makeText(a,"Já estamos verificando.",Toast.LENGTH_SHORT).show();return;}
   SharedPreferences p=a.getSharedPreferences("updates",0);
   long now=System.currentTimeMillis(),last=p.getLong("lastCheck",0);
-  if(!manual&&(a.busy||(!"Seu copiloto".equals(a.currentPage)&&!a.currentPage.isEmpty())||(now>=last&&now-last<6*60*60*1000L)))return;
+  if(!manual&&(a.busy||(!"Seu copiloto".equals(a.currentPage)&&!a.currentPage.isEmpty())||(now>=last&&now-last<30*60*1000L)))return;
   running=true;
   if(manual)Toast.makeText(a,"Verificando atualizações...",Toast.LENGTH_SHORT).show();
   new Thread(()->{
@@ -51,7 +51,7 @@ final class Updates {
     if(!a.getPackageName().equals(o.getString("package"))||!"manual-preview".equals(o.getString("channel"))||code<=0||!name.matches("[0-9]+(?:\\.[0-9]+){1,3}")||!hash.matches("[a-f0-9]{64}")||!url.matches(java.util.regex.Pattern.quote(BASE)+"preview-v"+java.util.regex.Pattern.quote(name)+"-build-[0-9]+/RotaBR\\.apk"))throw new IOException("Metadados inválidos");
     if(code>versionCode(a))result=o;
     if(result==null||manual)p.edit().putLong("lastCheck",System.currentTimeMillis()).apply();
-   }catch(Exception e){error="Não foi possível consultar atualizações. Tente novamente.";p.edit().putLong("lastCheck",System.currentTimeMillis()-5*60*60*1000L).apply();}
+   }catch(Exception e){error="Não foi possível consultar atualizações. Tente novamente.";p.edit().putLong("lastCheck",System.currentTimeMillis()-25*60*1000L).apply();}
    final JSONObject update=result;final String failure=error;
    a.runOnUiThread(()->{
     running=false;
@@ -63,7 +63,7 @@ final class Updates {
     if(!manual&&offered==code)return;
     offered=code;p.edit().putLong("lastCheck",System.currentTimeMillis()).apply();
     new AlertDialog.Builder(a).setTitle("Nova atualização disponível!")
-     .setMessage("RotaBR "+current(a)+" → "+update.optString("versionName")+"\n\nVersão de avaliação manual. Seus dados permanecem ao instalar por cima. O Android solicitará a confirmação da instalação.")
+     .setMessage("RotaBR "+current(a)+" → "+update.optString("versionName")+"\n\nGPS, navegação e resumo financeiro. Edição manual. Seus dados permanecem ao instalar por cima. O Android solicitará a confirmação da instalação.")
      .setPositiveButton("Atualizar agora",(d,w)->{try{a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(update.optString("url"))));}catch(Exception e){Toast.makeText(a,"Não foi possível abrir o download.",Toast.LENGTH_LONG).show();}})
      .setNegativeButton("Mais tarde",null).show();
    });

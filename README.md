@@ -1,2 +1,4 @@
-# RotaBR 1.2
-Aplicativo Android de cálculo manual de rentabilidade e controle de custos, sem acesso a outros aplicativos, sem serviço de acessibilidade, sem permissões de rede, SMS ou localização. Dados financeiros locais. Leitura automática não disponível nesta versão. A assinatura Premium ainda está em integração. APK assinado em Releases. Mantenha Play Protect ativo.
+# RotaBR 3.0
+Prévia Android para motoristas. Configure o veículo, inicie o GPS com o carro parado e pause para revisar os quilômetros e lançar o valor e despesas. O GPS só é iniciado pelo usuário. A notificação permite pausar e o encerramento do aplicativo interrompe a coleta. O histórico local usa distância e tempo agregados, sem gravação de coordenadas. Destinos são encaminhados ao Maps ou Waze quando solicitado. Não opere ao dirigir.
+
+Perfil → Verificar atualizações. Use apenas o APK manual assinado. A edição de leitura automática permanece separada para revisão. Conta e assinatura dependem do servidor. As estimativas dependem do sinal e dos custos configurados.
