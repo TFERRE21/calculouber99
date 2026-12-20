@@ -16,6 +16,11 @@ class Social(unittest.TestCase):
                 r=handle(c,i,dict(op=op,**kw),t,paid)
                 if type(r)==tuple:return r[1]
                 return r.json
+            # A verified account can store its own portraits before community setup.
+            self.assertEqual(call(5,"portrait")["face"],"")
+            self.assertTrue(call(5,"image",field="face",photo="")["ok"])
+            self.assertTrue(call(5,"dashboard")["setup"])
+            self.assertEqual(call(5,"portrait",uid=1),403)
             for i,km in [(1,10),(2,20),(3,30),(4,40)]:
                 call(i,"profile",nick="Teste"+str(i),city="Brasília" if i<3 else "Goiânia",state="DF" if i<3 else "GO",country="BR",visible=True)
                 call(i,"score",rides=[dict(id=t*1000,ms=3600000,m=km*1000)])

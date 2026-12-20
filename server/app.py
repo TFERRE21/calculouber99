@@ -283,8 +283,19 @@ with db() as c:
     """)
 
 PEDAL_PRICE=os.getenv("PEDAL_PRICE_ID","price_1Uo5VDCCSBhBJictXDexsQOd")
+def pedal_billing_reason():
+    if os.getenv("ENABLE_PEDAL")!="true" or os.getenv("ENABLE_EXTERNAL_BILLING")!="true":
+        return "A contratação ainda está desativada no servidor."
+    if not PEDAL_PRICE or PEDAL_PRICE==os.getenv("STRIPE_PRICE_ID") or not stripe.api_key:
+        return "Configuração do pagamento pendente."
+    if not persistent_storage_ready():
+        return "Armazenamento seguro da conta indisponível."
+    if not os.getenv("PUBLIC_URL","").startswith("https://"):
+        return "Endereço seguro do checkout não configurado."
+    return ""
+
 def pedal_enabled():
-    return bool(PEDAL_PRICE and PEDAL_PRICE!=os.getenv("STRIPE_PRICE_ID") and os.getenv("ENABLE_PEDAL")=="true" and os.getenv("ENABLE_EXTERNAL_BILLING")=="true" and stripe.api_key and persistent_storage_ready())
+    return not pedal_billing_reason()
 
 def pedal_contracts(customer):
     if not customer:return [],None
@@ -298,7 +309,7 @@ def pedal_status():
         u=user(c)
         if not u:return jsonify(error="Entre novamente"),401
         reward=c.execute("SELECT amount FROM pedal_rewards WHERE uid=? AND month=?",(u["id"],period(time.time()))).fetchone()
-    if not u["verified"] or not pedal_enabled():return jsonify(verified=bool(u["verified"]),enabled=False)
+    if not u["verified"] or not pedal_enabled():return jsonify(verified=bool(u["verified"]),enabled=False,reason=pedal_billing_reason() if u["verified"] else "Confirme seu e-mail.")
     try:
         subs,active=pedal_contracts(u["customer"])
         return jsonify(verified=True,enabled=True,existing=bool(subs),active=bool(active),customer=bool(u["customer"]),discount=reward[0] if reward else 0)
@@ -307,7 +318,7 @@ def pedal_status():
 @app.post("/pedal/checkout")
 @limiter.limit("5 per minute")
 def pedal_checkout():
-    if not pedal_enabled():return jsonify(error="Plano indisponível"),503
+    if not pedal_enabled():return jsonify(error=pedal_billing_reason()),503
     try:
         with db() as c:
             c.execute("BEGIN IMMEDIATE")

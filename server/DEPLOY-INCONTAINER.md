@@ -1,2 +1,7 @@
 # InContainer — configuração existente
 Python 3.13.0, raiz do repositório, branch main, build pip install -r requirements.txt, execução python app.py, porta interna 5000, externa 5003. O entrypoint respeita PORT se fornecida, com padrão 5000. PUBLIC_URL padrão https://rotabr.vps11710.panel.icontainer.work. Pagamentos externos desabilitados por padrão. Verifique /health após redeploy. O banco usa /data se gravável, ou instance/ para teste; não cadastrar usuários reais sem volume persistente confirmado. Credenciais Resend e Stripe devem ser configuradas privadamente antes do uso comercial.
+
+
+## Ativação de pagamentos Pedal Brasil (4.5)
+Verifique o volume persistente /data e backups, HTTPS em PUBLIC_URL, as credenciais Stripe no gerenciador de variáveis da VPS e o preço recorrente exclusivo PEDAL_PRICE_ID (BRL 30 por mês). Não reutilize o preço antigo do RotaBR. Configure e valide a assinatura e o portal no modo de teste antes de habilitar cobranças em produção. Somente após validar o checkout, a consulta do plano e o retorno do navegador, configure ENABLE_EXTERNAL_BILLING=true e ENABLE_PEDAL=true na instância pretendida. Não publicar cobrança externa para compras digitais na Google Play sem adequação às regras do canal. Verifique /health depois do redeploy. O app não ativa assinatura localmente.
+O novo backend de fotos é necessário para selecionar e salvar fotos mesmo antes de preencher o perfil de comunidade. Teste as operações image, portrait e dashboard autenticadas depois do redeploy, preservando o banco de dados.

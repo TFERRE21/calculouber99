@@ -16,7 +16,8 @@ import org.osmdroid.views.overlay.*;
 import org.osmdroid.util.*;
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
 public class MainActivity extends Activity {
- final int dark=0xff072f31,green=0xff087861,lime=0xffaff34c,white=Color.WHITE,gray=0xff516d69;
+ final int dark=0xff102521,green=0xff08785f,lime=0xffb5f45a,white=Color.WHITE,gray=0xff52655f;
+ final int surface=0xfff1f5f2;
  String currentPage="",selected="",photoRide="",exportRide="";
  boolean busy,foreground;
  LinearLayout body,nav;
@@ -48,18 +49,18 @@ public class MainActivity extends Activity {
  void button(String s,Runnable a){btn(body,s,green,a);}
  void page(String title,int tab){
   currentPage=title;timer.removeCallbacks(ticker);if(map!=null){map.onPause();map.onDetach();map=null;}
-  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xfff1f5ed);
+  LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(surface);
   root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
-  LinearLayout brand=new LinearLayout(this);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setBackgroundColor(dark);brand.setPadding(dp(14),0,dp(14),0);root.addView(brand,-1,dp(58));
+  LinearLayout brand=new LinearLayout(this);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff102521,0xff17483d}));brand.setPadding(dp(14),0,dp(14),0);root.addView(brand,-1,dp(58));
   ImageView icon=new ImageView(this);icon.setImageResource(getApplicationInfo().icon);brand.addView(icon,dp(46),dp(46));
   TextView word=text(brand,"  PEDAL BRASIL",19,white);word.setLetterSpacing(.07f);word.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-  TextView more=text(brand,"Ajustes",15,lime);more.setLayoutParams(new LinearLayout.LayoutParams(-2,-1));more.setGravity(Gravity.CENTER);more.setOnClickListener(v->settings());
+  TextView more=text(brand,"⚙ Ajustes",14,lime);more.setLayoutParams(new LinearLayout.LayoutParams(-2,-1));more.setGravity(Gravity.CENTER);more.setOnClickListener(v->settings());
   ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(15),dp(10),dp(15),dp(28));scroll.addView(body);
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);nav.setBackgroundColor(white);root.addView(nav,-1,dp(58));
-  String[] names={"Perfil","Pedalar","Histórico","Ranking","Grupos"};Runnable[] actions={this::home,this::ride,this::history,this::rankStart,this::groups};
-  for(int i=0;i<5;i++){int k=i;TextView b=text(nav,names[i],12,k==tab?dark:gray);b.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));b.setGravity(Gravity.CENTER);if(tab==k){b.setTypeface(Typeface.DEFAULT_BOLD);b.setBackground(bg(lime,16));}b.setOnClickListener(v->actions[k].run());}
+  String[] names={"◉\nPerfil","▶\nPedalar","▤\nHistórico","★\nRanking","●\nGrupos"};Runnable[] actions={this::home,this::ride,this::history,this::rankStart,this::groups};
+  for(int i=0;i<5;i++){int k=i;TextView b=text(nav,names[i],12,k==tab?dark:gray);b.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));b.setGravity(Gravity.CENTER);if(tab==k){b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextColor(dark);b.setBackground(bg(lime,18));}b.setContentDescription(names[i].replace('\n',' '));b.setOnClickListener(v->actions[k].run());}
   if(!unlocked){nav.setVisibility(View.GONE);more.setVisibility(View.GONE);}
-  setContentView(root);root.requestApplyInsets();text(body,title,25,dark);
+  getWindow().setStatusBarColor(dark);getWindow().setNavigationBarColor(white);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);setContentView(root);root.requestApplyInsets();text(body,title,26,dark);
  }
  public void onCreate(Bundle b){
   super.onCreate(b);prefs=getSharedPreferences("pedalBrasil",0);Account.init(this);
@@ -118,8 +119,8 @@ public class MainActivity extends Activity {
   TextView t=text(row,label,16,dark);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);lp.setMargins(dp(3),dp(9),dp(3),0);t.setLayoutParams(lp);t.setGravity(Gravity.CENTER);t.setTypeface(Typeface.DEFAULT_BOLD);t.setBackground(bg(lime,15));t.setOnClickListener(v->action.run());
  }
  ImageView profilePic(LinearLayout row,String label,int weight){
-  ImageView pic=new ImageView(this);pic.setContentDescription(label);pic.setImageResource(getApplicationInfo().icon);pic.setBackground(bg(0xff24473f,20));pic.setClipToOutline(true);pic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(104),weight);lp.setMargins(dp(3),0,dp(3),0);row.addView(pic,lp);pic.setOnClickListener(v->portraits(0));return pic;
+  ImageView pic=new ImageView(this);pic.setContentDescription(label);pic.setImageResource(weight==1?android.R.drawable.ic_menu_myplaces:android.R.drawable.ic_menu_camera);pic.setColorFilter(0xffb5f45a);pic.setBackground(bg(0xff24473f,20));pic.setClipToOutline(true);pic.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(104),weight);lp.setMargins(dp(3),0,dp(3),0);row.addView(pic,lp);pic.setOnClickListener(v->choosePortrait(weight==1?"face":"bike"));return pic;
  }
  Bitmap smallPhoto(String raw){
   if(raw.isEmpty())return null;
@@ -129,11 +130,13 @@ public class MainActivity extends Activity {
  void home(){
   page("Meu perfil",0);
   LinearLayout dest=body,profile=box(body,dark,14),photos=new LinearLayout(this);profile.addView(photos,-1,-2);
-  ImageView face=profilePic(photos,"Foto do ciclista",1),bike=profilePic(photos,"Foto da bicicleta",2);
+  ImageView face=profilePic(photos,"Adicionar ou trocar foto do ciclista",1),bike=profilePic(photos,"Adicionar ou trocar foto da bicicleta",2);
+  profile.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff102521,0xff14584a}));
   TextView nick=text(profile,Account.profile.optString("name","Ciclista"),23,white);
   TextView city=text(profile,"Editar meu perfil  ›",14,lime);city.setOnClickListener(v->openProfile());nick.setOnClickListener(v->openProfile());
   TextView group=text(profile,"Meu grupo  ›",16,white);group.setOnClickListener(v->groups());
-  btn(profile,"Fotos • ciclista e bicicleta",green,()->portraits(0));
+  btn(profile,"Gerenciar fotos e privacidade",green,()->portraits(0));
+  LinearLayout quick=new LinearLayout(this);profile.addView(quick,-1,-2);shortcut(quick,"Foto do perfil",()->choosePortrait("face"));shortcut(quick,"Foto da bike",()->choosePortrait("bike"));
   LinearLayout links=new LinearLayout(this);body.addView(links,-1,-2);shortcut(links,"Ranking",this::rankStart);shortcut(links,"Grupos",this::groups);
   String owner=Account.token();
   new Thread(()->{try{
@@ -141,8 +144,8 @@ public class MainActivity extends Activity {
    Bitmap f=smallPhoto(r.optString("face")),b=smallPhoto(r.optString("bike"));
    runOnUiThread(()->{
     if(isDestroyed()||body!=dest||!unlocked||!owner.equals(Account.token()))return;
-    if(f!=null){face.setScaleType(ImageView.ScaleType.CENTER_CROP);face.setImageBitmap(f);}
-    if(b!=null){bike.setScaleType(ImageView.ScaleType.FIT_CENTER);bike.setImageBitmap(b);}
+    if(f!=null){face.clearColorFilter();face.setScaleType(ImageView.ScaleType.CENTER_CROP);face.setImageBitmap(f);}
+    if(b!=null){bike.clearColorFilter();bike.setScaleType(ImageView.ScaleType.CENTER_CROP);bike.setImageBitmap(b);}
     if(r.optBoolean("setup")){city.setText("Completar perfil  ›");group.setText("Conhecer grupos  ›");return;}
     nick.setText(r.optString("nick"));city.setText(r.optString("city")+" • "+r.optString("state")+"    Editar  ›");
     group.setText(r.optString("title").isEmpty()?"Sem grupo • entrar por convite  ›":"Grupo • "+r.optString("title")+"  ›");
@@ -154,7 +157,7 @@ public class MainActivity extends Activity {
   text(stats,saved.length()+" pedais   •   "+TripService.clock(elapsed),15,green);
   text(stats,"Recordes pessoais",18,dark);
   text(stats,saved.length()==0?"Salve seu primeiro pedal para registrar seus recordes.":fmt("Maior percurso   %.2f km\nVelocidade máxima   %.1f km/h",best/1000.,high),16,dark);
-  btn(stats,"Meu plano",green,this::plan);
+  btn(stats,"Meu plano e benefícios",green,this::plan);
   Challenge q=new Challenge();long meters=q.m;LinearLayout hero=box(body,dark,19);
   text(hero,"DISTÂNCIA DO MÊS",12,lime);text(hero,fmt("%.2f km",meters/1000.),37,white);
   text(hero,q.days+" dias ativos   •   R$ "+q.discount()+" de desconto estimado",15,lime);
@@ -302,7 +305,7 @@ public class MainActivity extends Activity {
   startActivity(Intent.createChooser(i,"Compartilhar pedal"));
  }
  protected void onActivityResult(int req,int result,Intent data){
-  super.onActivityResult(req,result,data);if(!unlocked||result!=RESULT_OK||data==null||data.getData()==null)return;if(req==93){photoSelected(data.getData());return;}
+  super.onActivityResult(req,result,data);if(req==93){if(result!=RESULT_OK||data==null||data.getData()==null){prefs.edit().remove("photoTarget").remove("photoOwner").apply();return;}photoSelected(data.getData());return;}if(!unlocked||result!=RESULT_OK||data==null||data.getData()==null)return;
   Uri u=data.getData();
   if(req==92){
    try{
@@ -323,7 +326,7 @@ public class MainActivity extends Activity {
 
  interface Job{JSONObject run()throws Exception;}
  void request(Job job,java.util.function.Consumer<JSONObject> done){
-  if(busy)return;busy=true;toast("Consultando conta…");
+  if(busy){toast("Aguarde a operação atual terminar.");return;}busy=true;toast("Consultando conta…");
   new Thread(()->{try{JSONObject response=job.run();runOnUiThread(()->{busy=false;if(!isDestroyed()&&!isFinishing())done.accept(response);});}
    catch(Exception e){runOnUiThread(()->{busy=false;if(isDestroyed()||isFinishing())return;if(Account.token().isEmpty()&&("Validando acesso".equals(currentPage)||unlocked)){unlocked=false;login(false);}String msg=e.getMessage();toast(msg==null||msg.length()>140?"Serviço do clube indisponível. Nenhuma cobrança confirmada.":msg);});}}).start();
  }
@@ -417,14 +420,14 @@ public class MainActivity extends Activity {
   info("Para solicitar, abra Consultar assinatura e envie os km para validação antes do fim do mês e pelo menos uma hora antes da renovação. Sem acúmulo. O valor estimado não é garantia de crédito.");
   challengeCard(q);
   info("A avaliação do aplicativo está liberada. O plano só é cobrado depois da confirmação no checkout.");
-  if(Account.token().isEmpty()){button("Entrar",()->login(false));button("Criar conta",()->login(true));}else button("Consultar assinatura",this::club);
+  if(Account.token().isEmpty()){button("Entrar",()->login(false));button("Criar conta",()->login(true));}else button("Ver assinatura e pagar",this::club);
  }
- void payment(String path){request(()->Account.call(path,new JSONObject()),r->{String s=r.optString("url");if(s.startsWith("https://checkout.stripe.com/")||s.startsWith("https://billing.stripe.com/"))web(s);else toast("Checkout indisponível");});}
+ void payment(String path){request(()->Account.call(path,new JSONObject()),r->{String s=r.optString("url");Uri u=Uri.parse(s);if("https".equals(u.getScheme())&&("checkout.stripe.com".equals(u.getHost())||"billing.stripe.com".equals(u.getHost()))){web(s);info("Após pagar ou cancelar no navegador, toque em Atualizar situação. O plano só é liberado após confirmação.");}else toast("Checkout indisponível");});}
  void club(){
   request(()->Account.call("/pedal/status",null),r->{
    if(!r.optBoolean("verified")){verify();return;}
    page("Minha assinatura",-1);
-   if(!r.optBoolean("enabled")){info("O pagamento ainda não foi liberado. Você pode continuar usando a avaliação.");return;}
+   if(!r.optBoolean("enabled")){info("Pagamento temporariamente indisponível. Nenhuma cobrança foi realizada. Você pode continuar usando o aplicativo.");String reason=r.optString("reason");if(!reason.isEmpty())info(reason);button("Tentar novamente",this::club);button("Voltar ao perfil",this::home);return;}
    if(r.optBoolean("active")){
     text(body,"Plano ativo",21,green);info("Desconto confirmado neste mês: R$ "+r.optInt("discount")+",00");
     button("Enviar km para validação",()->confirm("Enviar distância, duração e data dos pedais deste mês? Fotos e coordenadas permanecem no aparelho.",()->{
@@ -476,7 +479,7 @@ public class MainActivity extends Activity {
   CheckBox visible=new CheckBox(this);visible.setText("Participar do ranking mensal");visible.setChecked(r.optInt("visible")==1);body.addView(visible);
   info("O ranking mostra apelido, cidade, estado, país e km. Enviamos distância, horário e duração deste mês a partir deste aparelho. O trajeto fica privado. Se administrar uma equipe, a cidade dela será a sua.");
   button("Salvar perfil",()->change(obj("profile","nick",val(n),"city",val(city),"state",val(uf),"country",val(country),"region",val(area),"visible",visible.isChecked())));
-  if(!r.optBoolean("setup"))button("Minhas fotos",()->portraits(0));
+  button("Minhas fotos",()->portraits(0));
  }
  void groups(){
   page("Grupos",4);button("Atualizar grupos",this::groups);info("Entre com um convite ou crie um grupo com plano ativo. Para participar, complete seu perfil.");
@@ -571,29 +574,42 @@ public class MainActivity extends Activity {
   text(body,field.equals("face")?"Ciclista":field.equals("bike")?"Bicicleta":"Foto da equipe",20,dark);
   if(data.isEmpty())info("Sem foto");else imageCard(data,field.equals("bike"));
   if(!edit)return;
-  button(data.isEmpty()?"Adicionar foto":"Trocar foto",()->{
-   prefs.edit().putString("photoTarget",field).apply();
-   startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),93);
-  });
+  button(data.isEmpty()?"Adicionar foto":"Trocar foto",()->choosePortrait(field));
   if(!data.isEmpty())btn(body,"Excluir foto",dark,()->confirm("Excluir esta foto?",()->uploadPhoto(field,"")));
+ }
+ void choosePortrait(String field){
+  if(!unlocked||Account.token().isEmpty()){toast("Entre na conta para adicionar fotos.");return;}
+  if(busy){toast("Aguarde a operação atual.");return;}
+  prefs.edit().putString("photoTarget",field).putString("photoOwner",signedEmail).apply();
+  try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),93);}
+  catch(ActivityNotFoundException e){prefs.edit().remove("photoTarget").remove("photoOwner").apply();toast("Nenhum seletor de fotos disponível neste aparelho.");}
  }
  void uploadPhoto(String field,String data){
   if(field.equals("club"))change(obj("logo","photo",data));
-  else ask(obj("image","field",field,"photo",data),r->portraits(0));
+  else ask(obj("image","field",field,"photo",data),r->{toast(data.isEmpty()?"Foto removida":"Foto salva com sucesso");home();});
  }
  void photoSelected(Uri uri){
-  String field=prefs.getString("photoTarget","");if(field.isEmpty())return;
-  prefs.edit().remove("photoTarget").apply();
-  try{
+  String field=prefs.getString("photoTarget",""),owner=prefs.getString("photoOwner","");
+  prefs.edit().remove("photoTarget").remove("photoOwner").apply();
+  if(!unlocked||!owner.equals(signedEmail)||Account.token().isEmpty()){toast("Entre novamente e escolha a foto.");return;}
+  if(!Arrays.asList("face","bike","club").contains(field))return;
+  String token=Account.token();toast("Preparando foto…");
+  new Thread(()->{try{
    Bitmap bmp=ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(d,i,src)->{
     d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);int w=i.getSize().getWidth(),h=i.getSize().getHeight();
     float scale=Math.min(1f,320f/Math.max(w,h));d.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
    });
    ByteArrayOutputStream out=new ByteArrayOutputStream();
-   for(int q=88;q>=16;q-=8){out.reset();bmp.compress(Bitmap.CompressFormat.JPEG,q,out);if(out.size()<=9500)break;}
-   if(out.size()>9500||out.size()==0)throw new IOException();
-   uploadPhoto(field,android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP));
-  }catch(Exception e){toast("Selecione outra imagem, de preferência menor.");}
+   while(true){for(int quality=88;quality>=16;quality-=8){out.reset();bmp.compress(Bitmap.CompressFormat.JPEG,quality,out);if(out.size()<=9500)break;}
+    if(out.size()>0&&out.size()<=9500)break;
+    if(Math.max(bmp.getWidth(),bmp.getHeight())<=80)throw new IOException("Imagem incompatível");
+    Bitmap smaller=Bitmap.createScaledBitmap(bmp,Math.max(1,bmp.getWidth()*3/4),Math.max(1,bmp.getHeight()*3/4),true);bmp.recycle();bmp=smaller;
+   }
+   bmp.recycle();String encoded=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+   JSONObject payload=field.equals("club")?obj("logo","photo",encoded):obj("image","field",field,"photo",encoded);
+   JSONObject response=Account.call(SOCIAL,payload,token);
+   runOnUiThread(()->{if(isDestroyed()||!unlocked||!token.equals(Account.token()))return;if(response.optBoolean("setup")){toast("Complete seu perfil para salvar a foto.");profileForm(response);return;}toast("Foto salva com sucesso");if(field.equals("club"))groups();else home();});
+  }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&token.equals(Account.token())){String message=e.getMessage();toast(message==null?"Não foi possível salvar a foto. Tente outra imagem.":message);}});}}).start();
  }
  void chat(int other,String title,boolean admin){
   Dialog dialog=new Dialog(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(14),dp(12),dp(14),dp(12));

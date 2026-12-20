@@ -73,17 +73,12 @@ def handle(c,uid,b,now,paid=False):
         c.execute("""INSERT INTO cyclists(uid,nick,city,state,region,country,visible,seen) VALUES(?,?,?,?,?,?,?,?)
         ON CONFLICT(uid) DO UPDATE SET nick=excluded.nick,city=excluded.city,state=excluded.state,region=excluded.region,country=excluded.country,visible=excluded.visible,seen=excluded.seen""",(uid,nick,required(b,"city",48),state,area,country,int(b.get("visible") is True),now))
         return jsonify(ok=True)
-    if me is None and act=="rank" and b.get("scope")=="global":me={"team":None}
-    if me is None:return jsonify(setup=True)
-    team=me["team"]
-    club=one("SELECT * FROM clubs WHERE id=?",team)
-    admin=bool(club and club["owner"]==uid)
     if act=="portrait":
         target=int(b.get("uid",uid))
         person=one("SELECT nick,team FROM cyclists WHERE uid=?",target)
         pic=one("SELECT face,bike,shared FROM portraits WHERE uid=?",target)
-        if target!=uid and (not team or not person or person["team"]!=team or not pic or not pic["shared"]):return fail("Perfil privado")
-        return jsonify(nick=person["nick"],**(dict(pic) if pic else dict(face="",bike="",shared=0)))
+        if target!=uid and (not me or not me["team"] or not person or person["team"]!=me["team"] or not pic or not pic["shared"]):return fail("Perfil privado")
+        return jsonify(nick=person["nick"] if person else "Minhas fotos",**(dict(pic) if pic else dict(face="",bike="",shared=0)))
     if act=="image":
         field=b["field"]
         if field not in ("face","bike","shared"):raise ValueError()
@@ -91,6 +86,14 @@ def handle(c,uid,b,now,paid=False):
         c.execute("INSERT OR IGNORE INTO portraits(uid) VALUES(?)",(uid,))
         c.execute("UPDATE portraits SET "+field+"=? WHERE uid=?",(value,uid))
         return jsonify(ok=True)
+    if me is None and act=="dashboard":
+        pic=one("SELECT face,bike FROM portraits WHERE uid=?",uid)
+        return jsonify(setup=True,face=pic["face"] if pic else "",bike=pic["bike"] if pic else "")
+    if me is None and act=="rank" and b.get("scope")=="global":me={"team":None}
+    if me is None:return jsonify(setup=True)
+    team=me["team"]
+    club=one("SELECT * FROM clubs WHERE id=?",team)
+    admin=bool(club and club["owner"]==uid)
     if act=="presence":
         c.execute("UPDATE cyclists SET seen=? WHERE uid=?",(now if b.get("online") else 0,uid))
         return jsonify(ok=True)
