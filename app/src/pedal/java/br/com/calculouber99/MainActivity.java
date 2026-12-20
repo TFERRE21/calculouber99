@@ -20,6 +20,7 @@ public class MainActivity extends Activity {
  final int surface=0xfff1f5f2;
  String currentPage="",selected="",photoRide="",exportRide="";
  boolean busy,foreground;
+ String activityMode="cycle";
  LinearLayout body,nav;
  SharedPreferences prefs;
  Handler timer=new Handler(Looper.getMainLooper());
@@ -57,7 +58,7 @@ public class MainActivity extends Activity {
   TextView more=text(brand,"⚙ Ajustes",14,lime);more.setLayoutParams(new LinearLayout.LayoutParams(-2,-1));more.setGravity(Gravity.CENTER);more.setOnClickListener(v->settings());
   ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(15),dp(10),dp(15),dp(28));scroll.addView(body);
   root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));nav=new LinearLayout(this);nav.setBackgroundColor(white);root.addView(nav,-1,dp(58));
-  String[] names={"◉\nPerfil","▶\nPedalar","▤\nHistórico","★\nRanking","●\nGrupos"};Runnable[] actions={this::home,this::ride,this::history,this::rankStart,this::groups};
+  String[] names={"◉\nPerfil","▶\nAtividade","▤\nHistórico","★\nRanking","●\nGrupos"};Runnable[] actions={this::home,this::activityMenu,this::history,this::rankStart,this::groups};
   for(int i=0;i<5;i++){int k=i;TextView b=text(nav,names[i],12,k==tab?dark:gray);b.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));b.setGravity(Gravity.CENTER);if(tab==k){b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextColor(dark);b.setBackground(bg(lime,18));}b.setContentDescription(names[i].replace('\n',' '));b.setOnClickListener(v->actions[k].run());}
   if(!unlocked){nav.setVisibility(View.GONE);more.setVisibility(View.GONE);}
   getWindow().setStatusBarColor(dark);getWindow().setNavigationBarColor(white);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);setContentView(root);root.requestApplyInsets();text(body,title,26,dark);
@@ -65,16 +66,60 @@ public class MainActivity extends Activity {
  public void onCreate(Bundle b){
   super.onCreate(b);prefs=getSharedPreferences("pedalBrasil",0);Account.init(this);
   org.osmdroid.config.IConfigurationProvider conf=org.osmdroid.config.Configuration.getInstance();conf.setUserAgentValue("PedalBrasil/4.0 (https://github.com/TFERRE21/calculouber99)");conf.setOsmdroidBasePath(new File(getCacheDir(),"osm"));conf.setOsmdroidTileCache(new File(getCacheDir(),"osm/tiles"));conf.setExpirationExtendedDuration(604800000L);
-  if(b!=null){photoRide=b.getString("photo","");exportRide=b.getString("export","");}
+  if(b!=null){photoRide=b.getString("photo","");exportRide=b.getString("export","");activityMode=b.getString("activityMode","cycle");}
   gate();
  }
- public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("photo",photoRide);b.putString("export",exportRide);}
+ public void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("photo",photoRide);b.putString("export",exportRide);b.putString("activityMode",activityMode);}
  public void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(unlocked){if("teams.open".equals(i.getAction()))groups();else ride();}}
  protected void onPause(){foreground=false;timer.removeCallbacks(heartbeat);if(unlocked&&prefs.getBoolean("community",false))silent(obj("presence","online",false));timer.removeCallbacks(ticker);if(map!=null)map.onPause();super.onPause();}
- protected void onResume(){super.onResume();foreground=true;pulse();if(map!=null)map.onResume();if("Meu pedal".equals(currentPage)){timer.removeCallbacks(ticker);timer.post(ticker);}Updates.check(this,false);}
+ protected void onResume(){super.onResume();foreground=true;pulse();if(map!=null)map.onResume();if(isTrackingPage()){timer.removeCallbacks(ticker);timer.post(ticker);}Updates.check(this,false);}
  protected void onDestroy(){timer.removeCallbacksAndMessages(null);if(map!=null)map.onDetach();queue.shutdown();super.onDestroy();}
  public void onBackPressed(){if(!unlocked){if(!busy)super.onBackPressed();return;}if("Meu perfil".equals(currentPage))super.onBackPressed();else home();}
- JSONArray rides(){try{return new JSONArray(prefs.getString("rides","[]"));}catch(Exception e){return new JSONArray();}}
+ JSONArray records(String mode){try{return new JSONArray(prefs.getString("walk".equals(mode)?"walks":"rides","[]"));}catch(Exception e){return new JSONArray();}}
+ JSONArray rides(){return records("cycle");}
+ String modeOf(JSONObject o){return "walk".equals(o.optString("mode"))?"walk":"cycle";}
+ JSONArray allActivities(){JSONArray a=rides(),w=records("walk");for(int i=0;i<w.length();i++)a.put(w.optJSONObject(i));return a;}
+ boolean isTrackingPage(){return "Meu pedal".equals(currentPage)||"Minha caminhada".equals(currentPage);}
+ boolean walking(){return "walk".equals(activityMode);}
+ String label(String mode){return "walk".equals(mode)?"Caminhada":"Ciclismo";}
+ void activityMenu(){
+  page("Escolher atividade",1);
+  if(draft()||TripService.live){button("Retomar "+label(TripService.data(this).getString("mode","cycle")),this::ride);info("Conclua ou descarte a atividade atual antes de iniciar outra.");}
+  else{button("🚲 Iniciar ciclismo",()->selectMode("cycle"));button("🚶 Iniciar caminhada",()->selectMode("walk"));}
+  button("Configurar estimativas esportivas",this::fitnessSettings);
+ }
+ void selectMode(String mode){
+  if((draft()||TripService.live)&&!mode.equals(TripService.data(this).getString("mode","cycle"))){toast("Finalize a atividade atual primeiro.");ride();return;}
+  activityMode=mode;ride();
+ }
+ void fitnessSettings(){
+  page("Estimativas esportivas",-1);
+  info("Peso e tamanho do passo são opcionais, ficam neste aparelho e não são publicados no ranking. Calorias e passos são estimativas, não medições clínicas.");
+  EditText weight=field("Peso em kg",prefs.getString("fitnessWeight",""));
+  weight.setInputType(8194);
+  EditText stride=field("Comprimento do passo em cm",prefs.getString("fitnessStride",""));
+  stride.setInputType(8194);
+  EditText goal=field("Meta pessoal semanal de caminhada (km)",prefs.getString("walkGoal",""));goal.setInputType(8194);
+  button("Salvar",()->{try{
+   String w=val(weight),s=val(stride),g=val(goal);
+   if(!w.isEmpty()&&!PedalMath.validWeight(Double.parseDouble(w.replace(',','.'))))throw new IllegalArgumentException();
+   if(!s.isEmpty()&&!PedalMath.validStride(Double.parseDouble(s.replace(',','.'))))throw new IllegalArgumentException();
+   if(!g.isEmpty()){double km=Double.parseDouble(g.replace(',','.'));if(!Double.isFinite(km)||km<=0||km>10000)throw new IllegalArgumentException();}
+   prefs.edit().putString("fitnessWeight",w).putString("fitnessStride",s).putString("walkGoal",g).apply();home();
+  }catch(Exception e){toast("Confira os valores ou deixe os campos vazios.");}});
+ }
+ double personalValue(String key){try{return Double.parseDouble(prefs.getString(key,"").replace(',','.'));}catch(Exception e){return 0;}}
+ String estimates(String mode,long meters,long ms){
+  double kcal=PedalMath.calories(mode,meters,ms,personalValue("fitnessWeight"));
+  long steps="walk".equals(mode)?PedalMath.steps(meters,personalValue("fitnessStride")):-1;
+  return (kcal<0?"Calorias: informe peso":fmt("≈ %.0f kcal",kcal))+("walk".equals(mode)?(steps<0?"  •  Passos: informe tamanho do passo":"  •  ≈ "+steps+" passos"):"");
+ }
+ String savedEstimates(JSONObject o){
+  String mode=modeOf(o);double kcal=o.optDouble("kcal",-1);long steps=o.optLong("steps",-1);
+  return (kcal<0?"Calorias não estimadas":fmt("≈ %.0f kcal",kcal))+("walk".equals(mode)?(steps<0?"  •  Passos não estimados":"  •  ≈ "+steps+" passos"):"");
+ }
+ String pace(long meters,long ms){return meters<=0?"—":fmt("%d:%02d min/km",(ms/meters)/60,(ms/meters)%60);}
+
  final ZoneId zone=ZoneId.of("America/Sao_Paulo");
  class Challenge {
   long m,week;int days,weekDays;
@@ -113,7 +158,7 @@ public class MainActivity extends Activity {
   panel.setOnClickListener(v->plan());
  }
  String date(JSONObject o){return android.text.format.DateFormat.format("dd/MM/yyyy  •  HH:mm",o.optLong("id")).toString();}
- void rankStart(){ranking(false,4);}
+ void rankStart(){page("Rankings",3);button("Ranking de ciclismo",()->ranking(false,4,"cycle"));button("Ranking de caminhada",()->ranking(false,4,"walk"));info("Classificações e quilômetros independentes por modalidade.");}
  void openProfile(){ask(obj("summary"),this::profileForm);}
  void shortcut(LinearLayout row,String label,Runnable action){
   TextView t=text(row,label,16,dark);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),1);lp.setMargins(dp(3),dp(9),dp(3),0);t.setLayoutParams(lp);t.setGravity(Gravity.CENTER);t.setTypeface(Typeface.DEFAULT_BOLD);t.setBackground(bg(lime,15));t.setOnClickListener(v->action.run());
@@ -151,19 +196,23 @@ public class MainActivity extends Activity {
     group.setText(r.optString("title").isEmpty()?"Sem grupo • entrar por convite  ›":"Grupo • "+r.optString("title")+"  ›");
    });
   }catch(Exception e){runOnUiThread(()->{if(body==dest)group.setText("Grupo indisponível • tentar novamente  ›");});}}).start();
+  LinearLayout choice=box(body,white,12);text(choice,"Escolha sua atividade",18,dark);LinearLayout modes=new LinearLayout(this);choice.addView(modes,-1,-2);shortcut(modes,"Ciclismo",()->selectMode("cycle"));shortcut(modes,"Caminhada",()->selectMode("walk"));
   JSONArray saved=rides();long total=0,best=0,elapsed=0;double high=0;
   for(int i=0;i<saved.length();i++){JSONObject item=saved.optJSONObject(i);if(item==null)continue;long dist=item.optLong("m");total+=dist;best=Math.max(best,dist);elapsed+=item.optLong("ms");high=Math.max(high,item.optDouble("peak",0));}
-  LinearLayout stats=box(body,white,15);text(stats,"TOTAL PERCORRIDO",12,gray);text(stats,fmt("%.2f km",total/1000.),30,dark);
+  LinearLayout stats=box(body,white,15);text(stats,"CICLISMO • DISTÂNCIA TOTAL",12,gray);text(stats,fmt("%.2f km",total/1000.),30,dark);
   text(stats,saved.length()+" pedais   •   "+TripService.clock(elapsed),15,green);
   text(stats,"Recordes pessoais",18,dark);
   text(stats,saved.length()==0?"Salve seu primeiro pedal para registrar seus recordes.":fmt("Maior percurso   %.2f km\nVelocidade máxima   %.1f km/h",best/1000.,high),16,dark);
   btn(stats,"Meu plano e benefícios",green,this::plan);
+  JSONArray walks=records("walk");long wm=0,wt=0,wb=0,monthly=0,weekly=0;double kcal=0;long steps=0;int measured=0,stepMeasured=0;
+  for(int i=0;i<walks.length();i++){JSONObject o=walks.optJSONObject(i);if(o==null)continue;long m=o.optLong("m");wm+=m;wt+=o.optLong("ms");wb=Math.max(wb,m);if(YearMonth.from(Instant.ofEpochMilli(o.optLong("id")).atZone(zone)).equals(YearMonth.now(zone)))monthly+=m;LocalDate day=Instant.ofEpochMilli(o.optLong("id")).atZone(zone).toLocalDate();LocalDate today=LocalDate.now(zone);if(!day.isBefore(today.minusDays(today.getDayOfWeek().getValue()-1))&&!day.isAfter(today))weekly+=m;if(o.optDouble("kcal",-1)>=0){kcal+=o.optDouble("kcal");measured++;}if(o.optLong("steps",-1)>=0){steps+=o.optLong("steps");stepMeasured++;}}
+  LinearLayout walkStats=box(body,white,15);text(walkStats,"CAMINHADA • DISTÂNCIA TOTAL",12,gray);text(walkStats,fmt("%.2f km",wm/1000.),30,dark);text(walkStats,walks.length()+" caminhadas • "+TripService.clock(wt),15,green);text(walkStats,fmt("Semana %.2f km • Mês %.2f km\nRecorde %.2f km",weekly/1000.,monthly/1000.,wb/1000.),15,dark);if(measured>0)text(walkStats,fmt("≈ %.0f kcal em %d atividades",kcal,measured),14,gray);if(stepMeasured>0)text(walkStats,"≈ "+steps+" passos em "+stepMeasured+" atividades",14,gray);double goalKm=personalValue("walkGoal");if(goalKm>0){text(walkStats,fmt("Meta semanal %.1f / %.1f km",weekly/1000.,goalKm),14,dark);ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setProgress((int)Math.min(100,weekly/10.0/goalKm));walkStats.addView(progress,-1,dp(12));}btn(walkStats,"Configurar meta e estimativas",green,this::fitnessSettings);btn(walkStats,"Histórico de caminhada",green,()->history("walk"));btn(walkStats,"Ranking de caminhada",green,()->ranking(false,4,"walk"));
   Challenge q=new Challenge();long meters=q.m;LinearLayout hero=box(body,dark,19);
   text(hero,"DISTÂNCIA DO MÊS",12,lime);text(hero,fmt("%.2f km",meters/1000.),37,white);
   text(hero,q.days+" dias ativos   •   R$ "+q.discount()+" de desconto estimado",15,lime);
   text(hero,q.next(),15,white);
   ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(lime));bar.setProgress(PedalMath.progress(meters,4));hero.addView(bar,-1,dp(20));
-  btn(hero,TripService.live?"Acompanhar pedal  →":draft()?"Revisar pedal pausado":"Começar a pedalar  →",lime,this::ride);
+  btn(hero,TripService.live?"Acompanhar pedal  →":draft()?"Revisar pedal pausado":"Começar a pedalar  →",lime,()->selectMode("cycle"));
   challengeCard(q);text(body,"Meus percursos",20,dark);
   JSONArray a=rides();if(a.length()==0)info("Inicie o GPS ao ar livre. Seu primeiro mapa e as fotos aparecerão aqui.");
   for(int i=a.length()-1;i>=Math.max(0,a.length()-3);i--)card(a.optJSONObject(i));
@@ -177,13 +226,14 @@ public class MainActivity extends Activity {
  void card(JSONObject o){
   LinearLayout c=box(body,white,16);text(c,date(o),13,gray);
   text(c,fmt("%.2f km    •    %s",o.optLong("m")/1000.,TripService.clock(o.optLong("ms"))),21,dark);
-  text(c,fmt("%.1f km/h    •    %d fotos    →",PedalMath.average(o.optLong("m"),o.optLong("ms")),photos(o.optString("id")).length()),15,green);
+  text(c,fmt("%.1f km/h    •    %d fotos    →",PedalMath.average(o.optLong("m"),o.optLong("ms")),photos(o.optString("id")).length()),15,green);if("walk".equals(modeOf(o)))text(c,pace(o.optLong("m"),o.optLong("ms"))+" • "+savedEstimates(o),13,gray);
   c.setOnClickListener(v->detail(o));
  }
- void history(){page("Histórico",2);JSONArray a=rides();if(a.length()==0)info("Nenhum pedal concluído.");for(int i=a.length()-1;i>=0;i--)card(a.optJSONObject(i));}
+ void history(){history("cycle");}
+ void history(String mode){page("Histórico • "+label(mode),2);LinearLayout tabs=new LinearLayout(this);body.addView(tabs,-1,-2);shortcut(tabs,"Ciclismo",()->history("cycle"));shortcut(tabs,"Caminhada",()->history("walk"));JSONArray a=records(mode);if(a.length()==0)info("Nenhuma atividade concluída nesta modalidade.");for(int i=a.length()-1;i>=0;i--)card(a.optJSONObject(i));}
  boolean draft(){return TripService.data(this).getBoolean("draft",false);}
  void settings(){
-  page("Ajustes",-1);info("Pedal Brasil "+Updates.current(this)+" • versão de avaliação");button("Verificar atualização",()->Updates.check(this,true));
+  page("Ajustes",-1);info("Pedal Brasil "+Updates.current(this)+" • versão de avaliação");button("Verificar atualização",()->Updates.check(this,true));button("Peso e comprimento do passo",this::fitnessSettings);
   button(prefs.getBoolean("tiles",true)?"Usar só o traçado offline":"Ativar mapa de ruas",()->{prefs.edit().putBoolean("tiles",!prefs.getBoolean("tiles",true)).apply();settings();});
   text(body,"Privacidade",20,dark);info("O GPS só começa com sua autorização. O percurso fica no aparelho. O mapa de ruas consulta o OpenStreetMap para a região visível. Suas fotos continuam na galeria. Compartilhe apenas o que quiser tornar visível. Exportar GPX revela locais e horários.");
   button("Créditos do OpenStreetMap",()->web("https://www.openstreetmap.org/copyright"));
@@ -197,25 +247,25 @@ public class MainActivity extends Activity {
    prefs.edit().putBoolean("notif",true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},52);return;
   }
   if(!getSystemService(android.location.LocationManager.class).isProviderEnabled("gps")){startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));return;}
-  try{startForegroundService(new Intent(this,TripService.class));}catch(Exception e){toast("Confira a permissão do GPS");}
+  try{if(!draft())TripService.data(this).edit().putString("mode",activityMode).commit();startForegroundService(new Intent(this,TripService.class));}catch(Exception e){toast("Confira a permissão do GPS");}
  }
  public void onRequestPermissionsResult(int code,String[] p,int[] r){
   super.onRequestPermissionsResult(code,p,r);if(code==81){alertsSet(r.length>0&&r[0]==PackageManager.PERMISSION_GRANTED);if(unlocked)groups();return;}
-  if(!"Meu pedal".equals(currentPage))return;
+  if(!isTrackingPage())return;
   if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)start();
-  else new AlertDialog.Builder(this).setMessage("Autorize localização precisa durante o uso para medir o pedal.").setPositiveButton("Ajustes",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).setNegativeButton("Voltar",null).show();
+  else new AlertDialog.Builder(this).setMessage("Autorize localização precisa durante o uso para medir a atividade.").setPositiveButton("Ajustes",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())))).setNegativeButton("Voltar",null).show();
  }
  boolean wasLive;
  Runnable ticker=new Runnable(){public void run(){
-  if(!foreground||!"Meu pedal".equals(currentPage))return;
+  if(!foreground||!isTrackingPage())return;
   if(wasLive!=TripService.live){ride();return;}
   double km=TripService.km(MainActivity.this);long ms=TripService.elapsed(MainActivity.this);
   double speed=wasLive&&SystemClock.elapsedRealtime()-TripService.lastFix<7000?TripService.speed:0;
-  metrics.setText(fmt("%.2f km    •    %.1f km/h",km,speed));status.setText(fmt("%s   •   Média %.1f km/h\n%s",TripService.clock(ms),PedalMath.average(km*1000,ms),wasLive?TripService.state():draft()?"Pausado":"GPS pronto"));
+  metrics.setText(fmt("%.2f km    •    %.1f km/h",km,speed));status.setText(fmt("%s   •   Média %.1f km/h\n%s",TripService.clock(ms),PedalMath.average(km*1000,ms),wasLive?TripService.state():draft()?"Pausado":"GPS pronto")+"\n"+(walking()?pace((long)(km*1000),ms)+"\n":"")+estimates(activityMode,(long)(km*1000),ms)+(TripService.elevation(MainActivity.this)<0?"":"\nSubida GPS ≈ "+Math.round(TripService.elevation(MainActivity.this))+" m"));
   if(wasLive)plot(TripService.points);timer.postDelayed(this,1200);
  }};
  void ride(){
-  page("Meu pedal",1);wasLive=TripService.live;LinearLayout c=box(body,dark,14);
+  if(draft()||TripService.live)activityMode=TripService.data(this).getString("mode","cycle");page(walking()?"Minha caminhada":"Meu pedal",1);wasLive=TripService.live;LinearLayout c=box(body,dark,14);
   metrics=text(c,"",23,lime);status=text(c,"",15,white);
   if(wasLive)btn(c,"Pausar",lime,()->stopService(new Intent(this,TripService.class)));
   else{
@@ -225,7 +275,7 @@ public class MainActivity extends Activity {
   showMap(wasLive?TripService.points:TripService.load(this,"draft"),wasLive);
   if(wasLive)button("Seguir minha posição",()->{follow=true;if(!TripService.points.isEmpty())map.getController().setCenter(point(TripService.points.get(TripService.points.size()-1)));});
   info("O GPS registra seu trajeto inclusive com a tela bloqueada até você pausar. O mapa online consulta a região visível no OpenStreetMap. Pare em local seguro para usar os controles.");
-  button("Navegar de bicicleta",this::navigate);timer.post(ticker);
+  if(!walking())button("Navegar de bicicleta",this::navigate);else button("Planejar caminhada",()->{EditText e=new EditText(this);e.setHint("Destino");new AlertDialog.Builder(this).setTitle("Rota a pé").setView(e).setPositiveButton("Abrir Maps",(d,w)->{if(e.length()>0)web("https://www.google.com/maps/dir/?api=1&travelmode=walking&destination="+Uri.encode(e.getText().toString()));}).setNegativeButton("Cancelar",null).show();});timer.post(ticker);
  }
 
  GeoPoint point(double[] row){return new GeoPoint(row[0],row[1]);}
@@ -267,25 +317,25 @@ public class MainActivity extends Activity {
   if(meters<5||ms<1000){toast("Ainda não há distância suficiente. Retome o GPS ao ar livre.");return;}
   File source=TripService.track(this,"draft"),dest=TripService.track(this,""+id);
   try{
-   JSONObject o=new JSONObject().put("id",id).put("ms",ms).put("m",meters).put("peak",TripService.data(this).getFloat("peak",0));
+   String mode=TripService.data(this).getString("mode","cycle");JSONObject o=new JSONObject().put("mode",mode).put("id",id).put("ms",ms).put("m",meters).put("peak",TripService.data(this).getFloat("peak",0)).put("ascent",TripService.elevation(this)).put("kcal",PedalMath.calories(mode,meters,ms,personalValue("fitnessWeight"))).put("steps","walk".equals(mode)?PedalMath.steps(meters,personalValue("fitnessStride")):-1);
    if(!source.renameTo(dest))throw new IOException();
-   if(!prefs.edit().putString("rides",rides().put(o).toString()).commit()){dest.renameTo(source);throw new IOException();}
+   if(!prefs.edit().putString("walk".equals(mode)?"walks":"rides",records(mode).put(o).toString()).commit()){dest.renameTo(source);throw new IOException();}
    clearDraft();syncScore();detail(o);
-  }catch(Exception e){toast("Erro ao salvar o pedal. Confira o armazenamento.");}
+  }catch(Exception e){toast("Erro ao salvar a atividade. Confira o armazenamento.");}
  }
  JSONArray photos(String id){try{return new JSONArray(prefs.getString("photo"+id,"[]"));}catch(Exception e){return new JSONArray();}}
  void detail(JSONObject o){
-  page("Resumo do pedal",2);String id=o.optString("id");selected=id;
+  String mode=modeOf(o);page("Resumo • "+label(mode),2);String id=o.optString("id");selected=id;
   LinearLayout c=box(body,dark,16);text(c,date(o),14,white);
   String report=fmt("%.2f km  •  %s\nMédia %.1f km/h  •  Máx. %.1f km/h",o.optLong("m")/1000.,TripService.clock(o.optLong("ms")),PedalMath.average(o.optLong("m"),o.optLong("ms")),o.optDouble("peak",0));
-  text(c,report,18,lime);ArrayList<double[]> rows=TripService.load(this,id);showMap(rows,false);
+  text(c,report,18,lime);if("walk".equals(mode))text(c,pace(o.optLong("m"),o.optLong("ms")),18,lime);text(c,savedEstimates(o),14,white);if(o.optDouble("ascent",-1)>=0)text(c,fmt("Subida GPS ≈ %.0f m",o.optDouble("ascent")),14,white);ArrayList<double[]> rows=TripService.load(this,id);showMap(rows,false);
   button("Parciais por quilômetro",()->{
    StringBuilder b=new StringBuilder();int km=0;long last=0;
    for(double[] row:rows)if((int)(row[2]/1000)>km){km=(int)(row[2]/1000);long ms=(long)row[3];b.append(fmt("Km %d    %s    %.1f km/h\n",km,TripService.clock(ms-last),PedalMath.average(1000,ms-last)));last=ms;}
    new AlertDialog.Builder(this).setTitle("Parciais aproximadas").setMessage(km==0?"Primeiro km ainda incompleto.":b.toString()).setPositiveButton("Fechar",null).show();
   });
-  button("Compartilhar resultado",()->share(report,null));button("Exportar rota GPX",()->{exportRide=id;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/gpx+xml").putExtra(Intent.EXTRA_TITLE,"Pedal-"+id+".gpx"),91);});
-  text(body,"Álbum do pedal",21,dark);info("Fotos privadas vinculadas à galeria. Compartilhar o original pode revelar dados de localização da foto.");
+  button("Compartilhar resultado",()->share(label(mode)+"\n"+report+"\n"+savedEstimates(o),null));button("Exportar rota GPX",()->{exportRide=id;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/gpx+xml").putExtra(Intent.EXTRA_TITLE,label(mode)+"-"+id+".gpx"),91);});
+  text(body,"Álbum da atividade",21,dark);info("Fotos privadas vinculadas à galeria. Compartilhar o original pode revelar dados de localização da foto.");
   button("Adicionar foto",()->{photoRide=id;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),92);});
   JSONArray list=photos(id);
   for(int i=0;i<list.length();i++){
@@ -294,15 +344,15 @@ public class MainActivity extends Activity {
    iv.setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){toast("Foto indisponível");}});
    button("Compartilhar foto",()->share(report,uri));button("Remover do álbum",()->{list.remove(index);prefs.edit().putString("photo"+id,list.toString()).apply();detail(o);});
   }
-  button("Excluir pedal",()->confirm("Apagar percurso e referências das fotos? Os arquivos originais serão preservados.",()->{
-   JSONArray a=rides();for(int i=0;i<a.length();i++)if(id.equals(a.optJSONObject(i).optString("id"))){a.remove(i);break;}
-   prefs.edit().putString("rides",a.toString()).remove("photo"+id).apply();TripService.track(this,id).delete();syncScore();history();
+  button("Excluir atividade",()->confirm("Apagar percurso e referências das fotos? Os arquivos originais serão preservados.",()->{
+   JSONArray a=records(mode);for(int i=0;i<a.length();i++)if(id.equals(a.optJSONObject(i).optString("id"))){a.remove(i);break;}
+   prefs.edit().putString("walk".equals(mode)?"walks":"rides",a.toString()).remove("photo"+id).apply();TripService.track(this,id).delete();syncScore();history(mode);
   }));
  }
  void share(String report,Uri uri){
   Intent i=new Intent(Intent.ACTION_SEND).setType(uri==null?"text/plain":"image/*").putExtra(Intent.EXTRA_TEXT,"Pedal Brasil\n"+report);
   if(uri!=null)i.putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-  startActivity(Intent.createChooser(i,"Compartilhar pedal"));
+  startActivity(Intent.createChooser(i,"Compartilhar atividade"));
  }
  protected void onActivityResult(int req,int result,Intent data){
   super.onActivityResult(req,result,data);if(req==93){if(result!=RESULT_OK||data==null||data.getData()==null){prefs.edit().remove("photoTarget").remove("photoOwner").apply();return;}photoSelected(data.getData());return;}if(!unlocked||result!=RESULT_OK||data==null||data.getData()==null)return;
@@ -312,7 +362,7 @@ public class MainActivity extends Activity {
     getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);
     JSONArray a=photos(photoRide);if(a.length()>=12){toast("Até 12 fotos por pedal");return;}
     prefs.edit().putString("photo"+photoRide,a.put(u.toString()).toString()).apply();
-    JSONArray list=rides();for(int i=0;i<list.length();i++)if(photoRide.equals(list.optJSONObject(i).optString("id")))detail(list.optJSONObject(i));
+    JSONArray list=allActivities();for(int i=0;i<list.length();i++)if(photoRide.equals(list.optJSONObject(i).optString("id")))detail(list.optJSONObject(i));
    }catch(Exception e){toast("Escolha uma foto salva na galeria.");}
   }else if(req==91){
    String rideId=exportRide;
@@ -431,7 +481,7 @@ public class MainActivity extends Activity {
    if(r.optBoolean("active")){
     text(body,"Plano ativo",21,green);info("Desconto confirmado neste mês: R$ "+r.optInt("discount")+",00");
     button("Enviar km para validação",()->confirm("Enviar distância, duração e data dos pedais deste mês? Fotos e coordenadas permanecem no aparelho.",()->{
-     JSONArray a=rides(),items=new JSONArray();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(YearMonth.from(Instant.ofEpochMilli(o.optLong("id")).atZone(ZoneId.of("America/Sao_Paulo"))).equals(YearMonth.now(ZoneId.of("America/Sao_Paulo"))))items.put(o);}
+     JSONArray a=rides(),items=new JSONArray();for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(YearMonth.from(Instant.ofEpochMilli(o.optLong("id")).atZone(ZoneId.of("America/Sao_Paulo"))).equals(YearMonth.now(ZoneId.of("America/Sao_Paulo"))))items.put(obj("activity","mode","cycle","id",o.optLong("id"),"m",o.optLong("m"),"ms",o.optLong("ms")));}
      request(()->Account.call("/pedal/reward",new JSONObject().put("rides",items)),res->toast("Desconto confirmado: R$ "+res.optInt("discount")+",00"));
     }));
    }else if(!r.optBoolean("existing"))button("Assinar • R$ 30,00/mês",()->payment("/pedal/checkout"));
@@ -464,19 +514,19 @@ public class MainActivity extends Activity {
   silent(obj("presence","online",true));timer.postDelayed(this,45000);
  }};
  void pulse(){timer.removeCallbacks(heartbeat);timer.post(heartbeat);}
- JSONObject scoreData(){
-  JSONArray list=rides(),a=new JSONArray();ZoneId zone=ZoneId.of("America/Sao_Paulo");
-  for(int i=0;i<list.length();i++){JSONObject o=list.optJSONObject(i);if(o!=null&&o.optLong("m")>0&&YearMonth.now(zone).equals(YearMonth.from(Instant.ofEpochMilli(o.optLong("id")).atZone(zone))))a.put(o);}
-  return obj("score","rides",a);
+ JSONObject scoreData(String mode){
+  JSONArray list=records(mode),a=new JSONArray();ZoneId zone=ZoneId.of("America/Sao_Paulo");
+  for(int i=0;i<list.length();i++){JSONObject o=list.optJSONObject(i);if(o!=null&&o.optLong("m")>0&&YearMonth.now(zone).equals(YearMonth.from(Instant.ofEpochMilli(o.optLong("id")).atZone(zone))))a.put(obj("activity","mode",mode,"id",o.optLong("id"),"m",o.optLong("m"),"ms",o.optLong("ms")));}
+  return obj("walk".equals(mode)?"walk_score":"score","rides",a);
  }
- void syncScore(){if(prefs.getBoolean("ranking",false))silent(scoreData());}
+ void syncScore(){if(prefs.getBoolean("ranking",false)){silent(scoreData("cycle"));silent(scoreData("walk"));}}
  EditText field(String hint,String value){EditText e=input(hint,1);e.setText(value);return e;}
  String val(EditText e){return e.getText().toString().trim();}
  void profileForm(JSONObject r){
   page("Perfil do ciclista",4);
   info("Escolha um apelido para as conversas. Sua equipe verá quando estiver online.");
   EditText n=field("Apelido • até 30 letras",r.optString("nick")),city=field("Cidade",r.optString("city")),uf=field("Estado • UF no Brasil",r.optString("state")),country=field("País • duas letras",r.optString("country","BR")),area=field("Região • automática no Brasil",r.optString("region"));
-  CheckBox visible=new CheckBox(this);visible.setText("Participar do ranking mensal");visible.setChecked(r.optInt("visible")==1);body.addView(visible);
+  CheckBox visible=new CheckBox(this);visible.setText("Participar dos rankings mensais");visible.setChecked(r.optInt("visible")==1);body.addView(visible);
   info("O ranking mostra apelido, cidade, estado, país e km. Enviamos distância, horário e duração deste mês a partir deste aparelho. O trajeto fica privado. Se administrar uma equipe, a cidade dela será a sua.");
   button("Salvar perfil",()->change(obj("profile","nick",val(n),"city",val(city),"state",val(uf),"country",val(country),"region",val(area),"visible",visible.isChecked())));
   button("Minhas fotos",()->portraits(0));
@@ -535,19 +585,20 @@ public class MainActivity extends Activity {
   btn(body,"Renovar códigos",dark,()->confirm("Invalidar os dois códigos?",()->change(obj("rotate"))));
   btn(body,"Excluir equipe",dark,()->confirm("Dissolver a equipe e encerrar os chats?",()->change(obj("delete"))));
  }
- void ranking(boolean teams,int scope){
+ void ranking(boolean teams,int scope){ranking(teams,scope,"cycle");}
+ void ranking(boolean teams,int scope,String mode){
   String[] keys={"city","state","region","country","global"},labels={"Cidade","Estado","Região","País","Global"};
-  page(teams?"Ranking de equipes":"Ranking individual",3);
-  button(teams?"Ver ciclistas":"Ver equipes",()->ranking(!teams,scope));
-  button("Local • "+labels[scope]+"  ▾",()->new AlertDialog.Builder(this).setItems(labels,(d,i)->ranking(teams,i)).show());
-  info("Top 100 do mês • horário de Brasília. "+(teams?"Somamos os km dos membros participantes. O administrador precisa participar para a equipe aparecer.":"Apenas participantes com pedais neste mês."));
+  page((teams?"Ranking de equipes • ":"Ranking individual • ")+label(mode),3);button("walk".equals(mode)?"Ver ciclismo":"Ver caminhada",()->ranking(teams,scope,"walk".equals(mode)?"cycle":"walk"));
+  button(teams?"Ver participantes":"Ver equipes",()->ranking(!teams,scope,mode));
+  button("Local • "+labels[scope]+"  ▾",()->new AlertDialog.Builder(this).setItems(labels,(d,i)->ranking(teams,i,mode)).show());
+  info("Top 100 do mês • horário de Brasília. "+(teams?"Somamos os km dos membros participantes. O administrador precisa participar para a equipe aparecer.":"Apenas participantes com atividades nesta modalidade e neste mês."));
   button("Meu perfil e participação",this::openProfile);
-  JSONObject score=prefs.getBoolean("ranking",false)?scoreData():null;LinearLayout dest=body;
-  request(()->{if(score!=null)Account.call(SOCIAL,score);return Account.call(SOCIAL,obj("rank","scope",keys[scope],"teams",teams));},r->{
-   if(body!=dest)return;int pos=r.optInt("position");JSONArray rows=r.optJSONArray("rows");if(rows==null){if(r.optBoolean("setup"))profileForm(r);return;}
-   text(body,pos>0?"Sua posição • "+pos+"º de "+r.optInt("total"):rows.length()==0?"Sem pedais nesta área":"Ainda sem posição",18,dark);
+  JSONObject score=prefs.getBoolean("ranking",false)?scoreData(mode):null;LinearLayout dest=body;
+  request(()->{if(score!=null)Account.call(SOCIAL,score);return Account.call(SOCIAL,obj("walk".equals(mode)?"walk_rank":"rank","scope",keys[scope],"teams",teams));},r->{
+   if(body!=dest)return;if("walk".equals(mode)&&!"walk".equals(r.optString("mode"))&&!r.optBoolean("setup")){info("Ranking de caminhada requer atualização do servidor.");return;}int pos=r.optInt("position");JSONArray rows=r.optJSONArray("rows");if(rows==null){if(r.optBoolean("setup"))profileForm(r);return;}
+   text(body,pos>0?"Sua posição • "+pos+"º de "+r.optInt("total"):rows.length()==0?"Sem atividades nesta área":"Ainda sem posição",18,dark);
    for(int i=0;i<rows.length();i++){JSONObject p=rows.optJSONObject(i);LinearLayout card=box(body,pos==i+1?lime:white,12);
-    text(card,(i+1)+"º   "+p.optString("name"),18,dark);text(card,fmt("%.2f km",p.optLong("meters")/1000.0)+(teams?"  •  "+p.optInt("riders")+" ciclista(s)":""),17,green);text(card,p.optString("city")+" • "+p.optString("state")+" • "+p.optString("country"),13,dark);}
+    text(card,(i+1)+"º   "+p.optString("name"),18,dark);text(card,fmt("%.2f km",p.optLong("meters")/1000.0)+(teams?"  •  "+p.optInt("riders")+" participante(s)":""),17,green);text(card,p.optString("city")+" • "+p.optString("state")+" • "+p.optString("country"),13,dark);}
   });
  }
 

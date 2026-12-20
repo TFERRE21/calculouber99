@@ -29,6 +29,7 @@ def attach(app,db,user,limiter,can_create=lambda u:False):
         CREATE TABLE IF NOT EXISTS clubs(id INTEGER PRIMARY KEY AUTOINCREMENT,owner INTEGER UNIQUE,title TEXT UNIQUE COLLATE NOCASE,bio TEXT,photo TEXT,invite TEXT UNIQUE,paircode TEXT UNIQUE);
         CREATE TABLE IF NOT EXISTS cyclists(uid INTEGER PRIMARY KEY,nick TEXT,city TEXT,state TEXT,region TEXT,country TEXT,visible INTEGER,team INTEGER,seen INTEGER DEFAULT 0,joined INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS cycling_scores(uid INTEGER,month TEXT,meters INTEGER,PRIMARY KEY(uid,month));
+        CREATE TABLE IF NOT EXISTS walking_scores(uid INTEGER,month TEXT,meters INTEGER,PRIMARY KEY(uid,month));
         CREATE TABLE IF NOT EXISTS alliances(a INTEGER,b INTEGER,created INTEGER,PRIMARY KEY(a,b));
         CREATE TABLE IF NOT EXISTS cycling_chat(id INTEGER PRIMARY KEY AUTOINCREMENT,a INTEGER,b INTEGER,author INTEGER,nick TEXT,club TEXT,posted INTEGER,msg TEXT);
         CREATE INDEX IF NOT EXISTS cycling_rooms ON cycling_chat(a,b,id);
@@ -89,7 +90,7 @@ def handle(c,uid,b,now,paid=False):
     if me is None and act=="dashboard":
         pic=one("SELECT face,bike FROM portraits WHERE uid=?",uid)
         return jsonify(setup=True,face=pic["face"] if pic else "",bike=pic["bike"] if pic else "")
-    if me is None and act=="rank" and b.get("scope")=="global":me={"team":None}
+    if me is None and act in ("rank","walk_rank") and b.get("scope")=="global":me={"team":None}
     if me is None:return jsonify(setup=True)
     team=me["team"]
     club=one("SELECT * FROM clubs WHERE id=?",team)
@@ -109,14 +110,18 @@ def handle(c,uid,b,now,paid=False):
             result["members"]=many("SELECT uid,nick,(SELECT shared FROM portraits WHERE portraits.uid=cyclists.uid) AS shared,seen>? AS online,uid=? AS admin FROM cyclists WHERE team=? ORDER BY online DESC,nick",now-95,club["owner"],team)
             result["links"]=many("SELECT id,title FROM clubs JOIN alliances ON id=CASE WHEN a=? THEN b ELSE a END WHERE a=? OR b=?",team,team,team)
         return jsonify(result)
-    if act=="score":
+    if act in ("score","walk_score"):
         if not me["visible"]:return fail("Ative a participação no ranking")
         rows=b["rides"]
-        earned(rows,now)
+        walking=act=="walk_score"
+        earned(rows,now,mode="walk" if walking else "cycle")
         meters=sum(r["m"] for r in rows)
-        c.execute("INSERT OR REPLACE INTO cycling_scores VALUES(?,?,?)",(uid,month,meters))
+        table="walking_scores" if walking else "cycling_scores"
+        c.execute("INSERT OR REPLACE INTO "+table+" VALUES(?,?,?)",(uid,month,meters))
         return jsonify(ok=True)
-    if act=="rank":
+    if act in ("rank","walk_rank"):
+        walking=act=="walk_rank"
+        table="walking_scores" if walking else "cycling_scores"
         fields={"global":[],"country":["country"],"region":["country","region"],"state":["country","state"],"city":["country","state","city"]}[b["scope"]]
         groups=b.get("teams") is True
         c.create_function("fold",1,key)
@@ -127,13 +132,13 @@ def handle(c,uid,b,now,paid=False):
         else:
             sql="""SELECT p.uid AS id,p.nick AS name,loc.city,loc.state,loc.country,s.meters AS meters,1 AS riders
             FROM cyclists p JOIN cyclists loc ON loc.uid=p.uid """
-        sql+=" JOIN cycling_scores s ON s.uid=p.uid WHERE s.month=? AND p.visible=1 AND s.meters>0 AND loc.visible=1 "+cond
+        sql+=" JOIN "+table+" s ON s.uid=p.uid WHERE s.month=? AND p.visible=1 AND s.meters>0 AND loc.visible=1 "+cond
         if groups:sql+=" GROUP BY t.id "
         sql+=" ORDER BY meters DESC,id ASC"
         rows=many(sql,month,*[key(me[f]) for f in fields])
         target=team if groups else uid
         pos=next((n for n,x in enumerate(rows,1) if x["id"]==target),0)
-        return jsonify(rows=rows[:100],position=pos,total=len(rows))
+        return jsonify(rows=rows[:100],position=pos,total=len(rows),mode="walk" if walking else "cycle")
     if act=="create":
         if not paid:return fail("Plano ativo necessário")
         if team:return fail("Você já participa de uma equipe")

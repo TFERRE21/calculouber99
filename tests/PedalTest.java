@@ -12,4 +12,10 @@ public final class PedalTest { public static void main(String[] args){
  assert !PedalMath.accept(50,40,6,1);
  assert !PedalMath.accept(10,3,40,2);
  assert PedalMath.accept(12,2,6,5);
+ assert PedalMath.acceptWalk(4,3,4,1.3);
+ assert !PedalMath.acceptWalk(20,2,4,10);
+ assert PedalMath.steps(1000,100)==1000;
+ assert PedalMath.steps(1000,0)==-1;
+ assert Math.abs(PedalMath.calories("walk",5000,3600000,70)-266)<0.001;
+ assert PedalMath.calories("walk",5000,3600000,0)==-1;
 }}
