@@ -385,8 +385,11 @@ public class MainActivity extends Activity {
  String signedEmail="";
  void gate(){
   unlocked=false;
-  if(Account.token().isEmpty()){login(true);return;}
-  page("Validando acesso",-1);info("Confirmando sua conta. Se estiver sem conexão, tente novamente quando a rede voltar.");
+  if(Account.token().isEmpty()&&!Account.restore()){
+   if(Account.hasStoredSession()){page("Recuperando sessão",-1);info("A sessão protegida ainda não pôde ser aberta. Desbloqueie o celular e tente novamente. Não apagaremos automaticamente seu login.");button("Tentar novamente",this::gate);button("Entrar com a senha",()->confirm("Substituir a sessão salva neste aparelho?",this::logout));return;}
+   login(Account.rememberedEmail().isEmpty());return;
+  }
+  page("Validando acesso",-1);info("Confirmando sua conta. Falhas temporárias de conexão não apagam a sessão. Tente novamente quando a rede voltar.");
   button("Tentar novamente",this::gate);button("Usar outra conta",this::logout);
   request(Account::refresh,r->{
    if(!r.optBoolean("verified")){verify();return;}
@@ -416,7 +419,7 @@ public class MainActivity extends Activity {
   if(!old.isEmpty())new Thread(()->{try{Account.revoke(old);}catch(Exception ignored){}}).start();
  }
  void recover(){
-  page("Recuperar senha",-1);EditText email=input("E-mail da conta",33);
+  page("Recuperar senha",-1);EditText email=input("E-mail da conta",33);email.setText(Account.rememberedEmail());email.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS);
   button("Enviar código",()->{String address=email.getText().toString().trim();request(()->Account.call("/recover",Account.data("email",address)),r->toast("Se houver uma conta, confira o e-mail e a pasta de spam."));});
   info("Cole o código de recuperação do e-mail. Ele vale por 30 minutos.");
   EditText code=input("Código de recuperação",145),pw=input("Nova senha • mínimo de 8 caracteres",129);
@@ -434,6 +437,8 @@ public class MainActivity extends Activity {
    info("Cadastro obrigatório. Confirme seu e-mail para liberar o aplicativo. Criar conta não gera cobrança.");
   }
   EditText name=create?input("Nome",1):null,email=input("E-mail",33),password=input("Senha • mínimo de 8 caracteres",129);
+  if(!create)email.setText(Account.rememberedEmail());email.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS,View.AUTOFILL_HINT_USERNAME);password.setAutofillHints(create?View.AUTOFILL_HINT_NEW_PASSWORD:View.AUTOFILL_HINT_PASSWORD);password.setSaveEnabled(false);
+  if(!create)info("Seu login fica protegido no aparelho. Se a sessão expirar, o e-mail é preenchido novamente.");
   CheckBox terms=new CheckBox(this);
   if(create){terms.setText("Li e aceito os termos");body.addView(terms);button("Ler termos",()->web(Account.BASE+"/terms"));}
   button(create?"Cadastrar e receber código":"Entrar",()->{
@@ -443,7 +448,7 @@ public class MainActivity extends Activity {
    if(pw.isEmpty()||(create&&pw.length()<8)){password.setError("Confira sua senha");return;}
    if(create&&!terms.isChecked()){toast("Leia os termos antes de continuar.");return;}
    request(()->{JSONObject b=Account.data("email",em,"password",pw);if(create)b.put("name",nm).put("terms",true);
-    JSONObject r=Account.call(create?"/register":"/login",b);Account.acceptToken(r);return r;},r->{if(create||!r.optBoolean("verified"))verify();else gate();});
+    JSONObject r=Account.call(create?"/register":"/login",b);Account.acceptToken(r,em);return r;},r->{if(create||!r.optBoolean("verified"))verify();else gate();});
   });
   button(create?"Já tenho conta • Entrar":"Criar conta",()->{if(!busy)login(!create);});
   if(!create)button("Esqueci a senha",this::recover);

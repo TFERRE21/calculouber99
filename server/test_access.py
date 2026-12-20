@@ -21,6 +21,15 @@ class Access(unittest.TestCase):
             self.assertEqual(client.post("/verify",json={"code":"1111"},headers=h).status_code,400)
             self.assertEqual(client.post("/verify",json={"code":"0123"},headers=h).status_code,200)
             self.assertTrue(client.get("/me",headers=h).json["verified"])
+            now=int(time.time())
+            with api.db() as c:
+                c.execute("UPDATE sessions SET expires=? WHERE token=?",(now+60,api.digest(reg.json["token"])))
+            self.assertEqual(client.get("/me",headers=h).status_code,200)
+            with api.db() as c:
+                self.assertGreaterEqual(c.execute("SELECT expires FROM sessions WHERE token=?",(api.digest(reg.json["token"]),)).fetchone()[0],now+api.SESSION_IDLE_SECONDS)
             client.post("/logout",headers=h)
             self.assertEqual(client.get("/me",headers=h).status_code,401)
+            with api.db() as c:
+                api.renew_session(c,reg.json["token"],int(time.time()))
+                self.assertIsNone(c.execute("SELECT expires FROM sessions WHERE token=?",(api.digest(reg.json["token"]),)).fetchone())
             self.assertTrue(client.post("/login",json=data).json["verified"])

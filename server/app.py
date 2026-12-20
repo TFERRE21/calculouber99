@@ -55,10 +55,17 @@ def sync_customer(uid, customer, force=False):
 
 def digest(t): return hashlib.sha256(t.encode()).hexdigest()
 def body(): return request.get_json(silent=True) or {}
+SESSION_IDLE_SECONDS=86400*30
+SESSION_RENEW_WINDOW=86400*23
+
 def session(c,u):
     t=secrets.token_urlsafe(40)
-    c.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(t),u["id"],int(time.time())+86400*30))
+    c.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(t),u["id"],int(time.time())+SESSION_IDLE_SECONDS))
     return t
+def renew_session(c,raw_token,now):
+    # Extend only an existing, unexpired session; logout/reset cannot be undone.
+    c.execute("UPDATE sessions SET expires=? WHERE token=? AND expires>? AND expires<?",(now+SESSION_IDLE_SECONDS,digest(raw_token),now,now+SESSION_RENEW_WINDOW))
+
 def user(c):
     auth=request.headers.get("Authorization","")
     if not auth.startswith("Bearer "): return None
@@ -162,9 +169,13 @@ def verify():
 def me():
     with db() as c:
         u=user(c)
-        if not u:return jsonify(error="Entre na conta"),401
+        if not u:return jsonify(error="Entre na conta",code="session_invalid"),401
     if u["customer"]:sync_customer(u["id"],u["customer"])
-    with db() as c:return jsonify(**access(c,u),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true" and persistent_storage_ready())
+    with db() as c:
+        u=user(c)
+        if not u:return jsonify(error="Entre na conta",code="session_invalid"),401
+        if u["verified"]:renew_session(c,request.headers.get("Authorization","")[7:],int(time.time()))
+        return jsonify(**access(c,u),billing_enabled=os.environ.get("ENABLE_EXTERNAL_BILLING")=="true" and persistent_storage_ready())
 @app.post("/logout")
 def logout():
     with db() as c:c.execute("DELETE FROM sessions WHERE token=?",(digest(request.headers.get("Authorization","")[7:]),))

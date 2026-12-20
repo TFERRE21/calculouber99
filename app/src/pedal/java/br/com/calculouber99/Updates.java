@@ -36,10 +36,11 @@ final class Updates {
  }
  static void check(MainActivity a,boolean manual){
   if(!a.foreground||a.isFinishing()||a.isDestroyed())return;
+  if(TripService.live){if(manual)Toast.makeText(a,"Pause a atividade antes de atualizar.",Toast.LENGTH_LONG).show();return;}
   if(running){if(manual)Toast.makeText(a,"Já estamos verificando.",Toast.LENGTH_SHORT).show();return;}
   SharedPreferences p=a.getSharedPreferences("updates",0);
   long now=System.currentTimeMillis(),last=p.getLong("lastCheck",0);
-  if(!manual&&(a.busy||(!"Visão geral".equals(a.currentPage)&&!a.currentPage.isEmpty())||(now>=last&&now-last<30*60*1000L)))return;
+  if(!manual&&(a.busy||(!"Meu perfil".equals(a.currentPage)&&!a.currentPage.isEmpty())||(now>=last&&now-last<30*60*1000L)))return;
   running=true;
   if(manual)Toast.makeText(a,"Verificando atualizações...",Toast.LENGTH_SHORT).show();
   new Thread(()->{
@@ -55,15 +56,15 @@ final class Updates {
    final JSONObject update=result;final String failure=error;
    a.runOnUiThread(()->{
     running=false;
-    if(!a.foreground||a.isFinishing()||a.isDestroyed())return;
+    if(!a.foreground||a.isFinishing()||a.isDestroyed()||TripService.live)return;
     if(failure!=null){if(manual)Toast.makeText(a,failure,Toast.LENGTH_LONG).show();return;}
     if(update==null){if(manual)Toast.makeText(a,"Você já está na versão mais recente.",Toast.LENGTH_LONG).show();return;}
-    if(!manual&&(a.busy||(!"Visão geral".equals(a.currentPage)&&!a.currentPage.isEmpty())))return;
+    if(!manual&&(a.busy||(!"Meu perfil".equals(a.currentPage)&&!a.currentPage.isEmpty())))return;
     int code=update.optInt("versionCode");
     if(!manual&&offered==code)return;
     offered=code;p.edit().putLong("lastCheck",System.currentTimeMillis()).apply();
     new AlertDialog.Builder(a).setTitle("Nova atualização disponível!")
-     .setMessage("Pedal Brasil "+current(a)+" → "+update.optString("versionName")+"\n\nCiclismo, mapas e fotos. Seus dados permanecem ao instalar por cima. O Android solicitará a confirmação da instalação.")
+     .setMessage("Pedal Brasil "+current(a)+" → "+update.optString("versionName")+"\n\nInstale por cima da versão atual, sem desinstalar nem limpar dados. O login protegido e o histórico permanecem no aparelho. O Android solicitará a confirmação da instalação.")
      .setPositiveButton("Atualizar agora",(d,w)->{try{a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(update.optString("url"))));}catch(Exception e){Toast.makeText(a,"Não foi possível abrir o download.",Toast.LENGTH_LONG).show();}})
      .setNegativeButton("Mais tarde",null).show();
    });
