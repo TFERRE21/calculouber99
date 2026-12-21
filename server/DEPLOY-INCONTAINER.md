@@ -9,3 +9,9 @@ O novo backend de fotos é necessário para selecionar e salvar fotos mesmo ante
 
 ## Persistência de contas e sessões (4.7)
 O SQLite guarda usuários, sessões, grupos e rankings. O diretório instance/ é provisório. Não redeploy em produção com volume ausente: faça backup consistente do banco atual (SQLite .backup, com serviço em manutenção), valide integrity_check, configure o volume /data persistente no painel e copie a base existente integralmente antes de reiniciar com ROTABR_DB=/data/rotabr.sqlite3. Valide /readiness: persistent_path deve ser true. Confirme login de uma conta de teste antes e após um redeploy; não apague a base anterior antes de confirmar a migração. O app mantém o token criptografado pelo Android Keystore, sem gravar senha. Sessões válidas de e-mail confirmado renovam por 30 dias de atividade; logout e redefinição de senha revogam o token.
+
+
+## Ranking e publicidade (4.8)
+Rankings mensais mostram todo perfil que autorizou participação, inclusive com zero quilômetros, sem misturar modalidades. A atualização do backend é indispensável. A classificação não cria usuários fictícios.
+Configuração opcional PEDAL_ADS_JSON no servidor: objeto JSON com as chaves home, ranking e history; cada campanha tem title, body e url HTTPS. Exemplo: {"home":{"title":"Oficina parceira","body":"Conheça os serviços","url":"https://example.com"}}. Deixe {} para manter apenas o espaço reservado. Nenhum SDK publicitário ou rastreamento está ativo. URLs só são abertas após o usuário tocar e confirmar.
+Antes de habilitar a assinatura, confirme a migração do volume persistente, configuração do webhook e validação de todo o fluxo em sandbox. O preço atual é R$ 30 mensais. Não liberar pagamento sem armazenamento e confirmação seguros; revise a adequação fiscal antes de habilitar Stripe Tax e as regras do canal de distribuição.

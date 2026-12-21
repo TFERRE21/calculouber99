@@ -90,7 +90,7 @@ def handle(c,uid,b,now,paid=False):
     if me is None and act=="dashboard":
         pic=one("SELECT face,bike FROM portraits WHERE uid=?",uid)
         return jsonify(setup=True,face=pic["face"] if pic else "",bike=pic["bike"] if pic else "")
-    if me is None and act in ("rank","walk_rank") and b.get("scope")=="global":me={"team":None}
+    if me is None and act in ("rank","walk_rank") and b.get("scope")=="global":me={"team":None,"visible":0}
     if me is None:return jsonify(setup=True)
     team=me["team"]
     club=one("SELECT * FROM clubs WHERE id=?",team)
@@ -127,18 +127,18 @@ def handle(c,uid,b,now,paid=False):
         c.create_function("fold",1,key)
         cond="".join(" AND fold(loc."+f+")=?" for f in fields)
         if groups:
-            sql="""SELECT t.id AS id,t.title AS name,loc.city,loc.state,loc.country,SUM(s.meters) AS meters,COUNT(*) AS riders
+            sql="""SELECT t.id AS id,t.title AS name,loc.city,loc.state,loc.country,COALESCE(SUM(s.meters),0) AS meters,COUNT(*) AS riders
             FROM clubs t JOIN cyclists loc ON loc.uid=t.owner JOIN cyclists p ON p.team=t.id """
         else:
-            sql="""SELECT p.uid AS id,p.nick AS name,loc.city,loc.state,loc.country,s.meters AS meters,1 AS riders
+            sql="""SELECT p.uid AS id,p.nick AS name,loc.city,loc.state,loc.country,COALESCE(s.meters,0) AS meters,1 AS riders
             FROM cyclists p JOIN cyclists loc ON loc.uid=p.uid """
-        sql+=" JOIN "+table+" s ON s.uid=p.uid WHERE s.month=? AND p.visible=1 AND s.meters>0 AND loc.visible=1 "+cond
+        sql+=" LEFT JOIN "+table+" s ON s.uid=p.uid AND s.month=? WHERE p.visible=1 AND loc.visible=1 "+cond
         if groups:sql+=" GROUP BY t.id "
         sql+=" ORDER BY meters DESC,id ASC"
         rows=many(sql,month,*[key(me[f]) for f in fields])
         target=team if groups else uid
         pos=next((n for n,x in enumerate(rows,1) if x["id"]==target),0)
-        return jsonify(rows=rows[:100],position=pos,total=len(rows),mode="walk" if walking else "cycle")
+        return jsonify(rows=rows[:100],position=pos,total=len(rows),own=rows[pos-1] if pos else None,mode="walk" if walking else "cycle")
     if act=="create":
         if not paid:return fail("Plano ativo necessário")
         if team:return fail("Você já participa de uma equipe")

@@ -301,6 +301,8 @@ def pedal_billing_reason():
         return "Configuração do pagamento pendente."
     if not persistent_storage_ready():
         return "Armazenamento seguro da conta indisponível."
+    if not os.getenv("STRIPE_WEBHOOK_SECRET"):
+        return "Confirmação segura de pagamentos não configurada."
     if not os.getenv("PUBLIC_URL","").startswith("https://"):
         return "Endereço seguro do checkout não configurado."
     return ""
@@ -310,7 +312,7 @@ def pedal_enabled():
 
 def pedal_contracts(customer):
     if not customer:return [],None
-    contracts=[s for s in stripe.Subscription.list(customer=customer,status="all",limit=100).auto_paging_iter() if s["status"] not in ("canceled","incomplete_expired")]
+    contracts=[s for s in stripe.Subscription.list(customer=customer,status="all",limit=100).auto_paging_iter() if s["status"] not in ("canceled","incomplete_expired") and any(i["price"]["id"]==PEDAL_PRICE for i in s["items"]["data"])]
     valid=next((s for s in contracts if s["status"]=="active" and len(s["items"]["data"])==1 and s["items"]["data"][0]["price"]["id"]==PEDAL_PRICE),None)
     return contracts,valid
 
@@ -323,8 +325,29 @@ def pedal_status():
     if not u["verified"] or not pedal_enabled():return jsonify(verified=bool(u["verified"]),enabled=False,reason=pedal_billing_reason() if u["verified"] else "Confirme seu e-mail.")
     try:
         subs,active=pedal_contracts(u["customer"])
-        return jsonify(verified=True,enabled=True,existing=bool(subs),active=bool(active),customer=bool(u["customer"]),discount=reward[0] if reward else 0)
+        renewal=(active["items"]["data"][0].get("current_period_end") or active.get("current_period_end") or 0) if active else 0
+        return jsonify(verified=True,enabled=True,existing=bool(subs),active=bool(active and renewal>time.time()),customer=bool(u["customer"]),discount=reward[0] if reward else 0,renewal=renewal)
     except stripe.StripeError:return jsonify(error="Não foi possível verificar o plano"),503
+
+@app.get("/pedal/advertisement")
+@limiter.limit("30 per minute")
+def advertisement():
+    # First-party sponsor slots only: no tracking or third-party SDK.
+    import json
+    from urllib.parse import urlsplit
+    placement=request.args.get("placement","")
+    if placement not in ("home","ranking","history"):return jsonify(active=False)
+    try:
+        campaigns=json.loads(os.getenv("PEDAL_ADS_JSON","{}"))
+        ad=campaigns.get(placement,{})
+        title=str(ad.get("title","")).strip()[:80]
+        copy=str(ad.get("body","")).strip()[:200]
+        url=str(ad.get("url","")).strip()
+        parsed=urlsplit(url)
+        if not title or len(url)>1000 or parsed.scheme!="https" or not parsed.hostname or parsed.username is not None or parsed.password is not None or any(ch.isspace() for ch in url):
+            return jsonify(active=False)
+        return jsonify(active=True,title=title,body=copy,url=url)
+    except (TypeError,ValueError,AttributeError):return jsonify(active=False)
 
 @app.post("/pedal/checkout")
 @limiter.limit("5 per minute")

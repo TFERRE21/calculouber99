@@ -3,7 +3,7 @@ android {
  namespace 'br.com.calculouber99'
  lint { textReport true; textOutput file("build/reports/lint-results-full.txt") }
  compileSdk 35
- defaultConfig { applicationId 'br.com.calculouber99'; minSdk 28; targetSdk 35; versionCode 28; versionName '4.7' }
+ defaultConfig { applicationId 'br.com.calculouber99'; minSdk 28; targetSdk 35; versionCode 29; versionName '4.8' }
  flavorDimensions 'mode'
  productFlavors { manual { dimension 'mode' } }
  sourceSets {
