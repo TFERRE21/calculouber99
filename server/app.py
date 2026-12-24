@@ -418,3 +418,6 @@ def club_access(u):
         return end>time.time()
     except stripe.StripeError:return False
 attach_community(app,db,user,limiter,club_access)
+
+from server.oolivo_orders import attach_pdf
+attach_pdf(app,limiter,"https://rotabr.vps11710.panel.icontainer.work")
